@@ -1,0 +1,341 @@
+\documentclass[10pt]{article}
+
+\usepackage[preprint]{tmlr}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{url}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+\newcommand{\abs}[1]{\left\lvert #1 \right\rvert}
+
+\input{tables_generated.tex}
+
+\title{Weight-Space Electromyography: Zero-Inference Router Tomography, Contextual Gate Wake-Up, and Calibration-Free MoE Surgery}
+
+\author{\name Hasan Hafedh Obaid \email hassan.h.obaid@gmail.com \\
+      \addr Independent Researcher}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Standard mechanistic interpretability probes large language models while inference is running, confounding intrinsic parameter function with corpus sampling bias: rare or contextually gated units appear ``dead'' simply because standard prompts fail to trigger them. We introduce \textbf{Weight-Space Electromyography (W-EMG)}, a unified diagnostic and surgical framework that assays static parameter geometry offline, verifies silent-unit excitability via smooth-surrogate reverse-clamping, and evaluates calibration-free pruning across four distinct model families: \texttt{Qwen2.5-1.5B} (SwiGLU, \texttt{Qwen2RMSNorm}), \texttt{SmolLM2-1.7B} (Llama SwiGLU), \texttt{Pythia-1B} (GELU+Bias, \texttt{LayerNorm}), and \texttt{OLMoE-1B-7B-0924} (64-expert Top-8 MoE). On \texttt{OLMoE-1B-7B-0924}, W-EMG projects normalized vocabulary embeddings directly onto router gates and expert outputs, tomography-scanning all $1,024$ experts in \textbf{8.44\,s with zero forward passes}. Its top static triggers steer live Top-8 routing at \textbf{88.3\%} (vs.\ $7.3\%$ random and $12.5\%$ uniform baselines) and wake dormant experts from $18.4\% \to 57.8\%$. On contiguous \texttt{wikitext-2-raw-v1} ($16,352$ target tokens, baseline $\mathrm{PPL}=10.207$), W-EMG's low-kurtosis/low-footprint ``Safe Rooms'' outperform published \texttt{AIMER (2026)} at every sparsity level ($8$--$128$ experts) under both pre-graft weight zeroing ($12.608$ vs.\ $15.989$ PPL at $128$ experts) and true router-masked pruning ($13.294$ vs.\ $15.665$ PPL), where we prove analytically why internal weight-concentration scores like \texttt{AIMER} collapse toward $\sqrt{2/\pi}\approx 0.79788$ under Gaussian weights. Across dense architectures, symmetric norm-sphere bounds paired with smooth strictly-positive-derivative \texttt{Reverse-Clamp} and Straight-Through \texttt{PEZ} establish \textbf{0.0\% true clinical death} ($91.7\%$--$100.0\%$ contextual unlock) and expose naive \texttt{clamp\_min(0)} ReLU-era zero-gradient traps that produce spurious $>50\%$ death artifacts on \texttt{GELU+Bias}. Finally, full-vocabulary ($V \in [49\text{k},152\text{k}]$) causal clamping exposes a sharp depth duality (late-half Pearson $r = 0.860$--$0.988$ vs.\ early-third $r = 0.191$--$0.318$) alongside two fundamental boundaries of zero-data dense pruning: post-attention positional/BOS massive-activation sinks ($\mathrm{CV}_{\mathrm{live}} \approx 3.64$, up to $54$ channels firing at $4,928.0$ with flat $0.091$ kurtosis) and attention-composed multi-token contextual \texttt{AND}-gates.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Evaluating whether an electrical circuit can conduct power does not require waiting for every room in a building to turn on its appliances; an engineer measures resistance and continuity offline with a clamp meter or ohmmeter before energizing the panel. In contrast, mainstream mechanistic interpretability and pruning pipelines diagnose large language models (LLMs) primarily through forward-pass corpus statistics: neurons or Mixture-of-Experts (MoE) experts with low average activation on generic English corpora are labeled ``dead'' or ``redundant'' \citep{voita2024neurons,frantar2023sparsegpt,sun2024wanda}. When downstream deployment relies on multi-lingual scripts, rare technical jargon, or multi-token compositional triggers outside the calibration slice, corpus-only profiling conflates \emph{untriggered dormancy} with \emph{irreversible clinical death}, risking catastrophic forgetting or silent degradation during model surgery.
+
+Recent weight-space interpretability works have shown that transformer feed-forward matrices already encode interpretable vocabulary associations without running inference \citep{geva2021transformer,geva2022transformer,dar2023analyzing,pearce2025bilinear}, and \textbf{ROTATE} \citep{avrahamy2026disentangling} established vocabulary-space excess kurtosis as a principled data-free metric for neuron monosemanticity. At the same time, in MoE architectures, \citet{wang2026myth} argued that router behavior reflects weight geometry rather than pure domain separation, while calibration-free expert pruners such as \textbf{AIMER} \citep{liu2026aimer} and dynamic skippers such as \textbf{ACE} \citep{xu2026ace} remove calibration datasets by scoring parameter matrices directly.
+
+Yet three foundational gaps prevent static weight inspection from functioning as a reliable end-to-end diagnostic and surgical instrument:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt,topsep=2pt]
+    \item \textbf{Unverified Causal Routing \& Blind Internal Compression:} Static compression heuristics like \texttt{AIMER} inspect only each expert's internal matrix concentration ($\mathrm{mean}(\abs{W})/\mathrm{RMS}(W)$), remaining blind to the extrinsic coupling between the vocabulary embedding manifold $W_E$, pre-MLP normalization, router gates $W_{\text{router}}$, and unembedding $W_U$.
+    \item \textbf{Asymmetric Norm Bounds \& Zero-Gradient Probe Traps:} Without exact symmetric closed-form input bounds over the normalization manifold (the \texttt{RMSNorm} sphere for \texttt{SwiGLU} vs.\ the zero-mean \texttt{LayerNorm} sphere for \texttt{GELU+Bias}), non-smooth probes such as \texttt{F.gelu(z).clamp\_min(0)} vanish identically wherever pre-activation $z_0 \le 0$, manufacturing illusory $>50\%$ ``clinical death'' rates on \texttt{Pythia-1B} while conflating \texttt{RoPE} positional effects with genuine multi-token synergy.
+    \item \textbf{Missing Depth \& Post-Attention Failure Boundaries:} Zero-data pruning can collapse early transformer blocks or destroy massive-activation sinks \citep{sun2024massive,xiao2024efficient} whose unembedding projections appear completely flat ($\kappa^{\mathrm{out}} \approx 0.09$) yet whose live activations spike to $4.9\times 10^3$ at anchor positions.
+\end{enumerate}
+
+We bridge these gaps with \textbf{Weight-Space Electromyography (W-EMG)}, a three-phase diagnostic and surgical suite validated across four open-weight model families: \texttt{Qwen2.5-1.5B} \citep{yang2024qwen25}, \texttt{SmolLM2-1.7B} \citep{allal2025smollm2}, \texttt{Pythia-1B} \citep{biderman2023pythia}, and \texttt{OLMoE-1B-7B-0924} \citep{muennighoff2025olmoe}. Our three core contributions are:
+\begin{itemize}[leftmargin=1.4em,itemsep=3pt,topsep=2pt]
+    \item \textbf{Zero-Inference Router-Vocabulary Tomography \& Calibration-Free MoE Surgery (\S\ref{sec:method_moe}, \S\ref{sec:moe_results}):} Projecting normalized vocabulary embeddings directly onto \texttt{OLMoE-1B-7B-0924} router gates and expert outputs maps all $1,024$ experts ($16 \times 64$) in \textbf{8.44\,s with zero forward passes}. Static W-EMG triggers drive \textbf{88.3\%} live Top-8 router selection (vs.\ $7.3\%$ random and $12.5\%$ uniform baselines) and wake dormant experts from $18.4\% \to 57.8\%$. Across all tested budgets ($8$--$128$ experts) on contiguous \texttt{WikiText-2} ($16,352$ tokens), W-EMG's low-kurtosis/low-footprint ``Safe Rooms'' beat \texttt{AIMER (2026)} under both pre-graft weight zeroing ($12.608$ vs.\ $15.989$ PPL at $128$ experts) and true router-masked pruning ($13.294$ vs.\ $15.665$ PPL, also outperforming Frobenius $15.650$ and Random $13.761 \pm 0.944$). We prove in Proposition~\ref{prop:aimer_collapse} why Gaussian weight matrices force \texttt{AIMER} to cluster tightly around $\sqrt{2/\pi} \approx 0.79788$.
+    \item \textbf{Zero True Clinical Death \& Contextual \texttt{AND}-Gate Resolution (\S\ref{sec:method_phase2}, \S\ref{sec:dense_results}):} Deriving exact closed-form pre-MLP norm-sphere ceilings (512-angle 2D \texttt{RMSNorm}-sphere sweep for \texttt{SwiGLU}; Cauchy-Schwarz bound for \texttt{GELU+LayerNorm}) and smooth strictly-positive-derivative E2E \texttt{Reverse-Clamp} + Straight-Through \texttt{PEZ} reveals \textbf{0.0\% true clinical death} across \texttt{Qwen2.5-1.5B} ($91.7\%$ unlock), \texttt{SmolLM2-1.7B} ($100.0\%$), and \texttt{Pythia-1B} ($100.0\%$ unlock; $90.0\%$ dormant wake-up win rate at $32.57\times$ median gain, $p=1.91\times 10^{-6}$). Using strict position-matched controls ($[t_k, t_k, t_k, t_k]$ and neutral-carrier insertions), we isolate genuine multi-token semantic \texttt{AND}-gates ($1.88\times$, $p=8.34\times 10^{-6}$, up to $46.79\times$ on \texttt{Qwen2.5 L27\#8398}; $1.53\times$, $p=0.003$ on \texttt{Pythia}) from \texttt{RoPE} non-position-0 effects on \texttt{SmolLM2} ($1.20\times$, $p=0.273$).
+    \item \textbf{Causal Depth Duality \& Post-Attention Boundaries (\S\ref{sec:causal_depth}, \S\ref{sec:dense_pruning}):} Full-vocabulary causal clamping validates late-half W-EMG output poles at Pearson $r = \mathbf{0.942}$ (\texttt{Qwen2.5}), $\mathbf{0.860}$ (\texttt{SmolLM2}), and $\mathbf{0.988}$ (\texttt{Pythia-1B}, median $0.999$) with $99.6\%$--$100.0\%$ Top-1\% hits, while early-third agreement drops to $r = 0.191$--$0.318$, explaining severe early-half pruning collapse ($130.4$--$1,818.1$ PPL at $20\%$). We isolate up to $54$ post-attention massive-activation structural-sink channels via a $<2\text{\,s}$ micro-pass (revealing a universal $\mathrm{CV}_{\mathrm{live}} \approx 3.63$--$3.71$ anchor signature and $N_{\text{sink}}^{\text{static}} = 0$) and candidly explain why dense zero-data pruning beats $L_2$-magnitude by $3.5\times$--$5.7\times$ yet hits an attention-composed contextual \texttt{AND}-gate ceiling relative to MoE routers.
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Weight-Space Vocabulary Projections \& Data-Free Interpretability.}
+Viewing transformer FFN layers as key-value memories acting directly on the residual stream and output vocabulary originated with \citet{geva2021transformer} and \citet{geva2022transformer}, later unified into full embedding-space parameter analysis by \citet{dar2023analyzing}. \citet{pearce2025bilinear} demonstrated exact eigendecomposition of weights in \emph{bilinear} MLPs without pointwise nonlinearities, whereas modern pretrained LLMs predominantly employ gated \texttt{SwiGLU} \citep{shazeer2020glu} or \texttt{GELU+Bias} blocks with \texttt{RMSNorm} \citep{zhang2019root} or \texttt{LayerNorm}. Most closely related in Phase~1, \textbf{ROTATE} (\texttt{COLM 2026, arXiv:2604.06005}; \citealt{avrahamy2026disentangling}) established vocabulary-space excess kurtosis as a clean data-free metric of neuron monosemanticity and introduced orthogonal weight rotations to disentangle polysemantic channels. W-EMG explicitly builds on these foundations by pairing \texttt{ROTATE}-style vocabulary kurtosis---hardened via two-pass centered \texttt{FP64} moments and zero-centered $(1+w)$ normalization awareness---with input-side norm-sphere ceilings, E2E discrete wake-up probing, and MoE router-vocabulary tomography.
+
+\paragraph{Dead Neurons, Massive Activations \& Attention Sinks.}
+\citet{voita2024neurons} categorized LLM neurons into dead, $n$-gram, and positional populations via forward-pass corpus profiling on ReLU \texttt{OPT} architectures, finding substantial activation sparsity. Concurrently, \citet{xiao2024efficient} discovered attention sinks concentrated at initial tokens, and \citet{sun2024massive} documented rare residual-stream massive activations driven by fixed bias/anchor behaviors. We show that in smooth non-ReLU LLMs (\texttt{SwiGLU} and \texttt{GELU+Bias}), apparent death vanishes ($0.0\%$) once non-smooth probe traps are removed, while post-attention massive activations manifest as a distinct structural-sink caste invisible to static single-token unembedding projections.
+
+\paragraph{MoE Routing Geometry \& Calibration-Free Pruning.}
+Examining why MoE experts activate as they do, \citet{wang2026myth} argued that token routing reflects linear representation geometry rather than human-interpretable domain partitions. W-EMG operationalizes this geometric link constructively by mapping $\mathrm{Norm}_l(W_E) W_{\text{router}}^{(l)\top}$ in $8.44\text{\,s}$ to achieve $88.3\%$ live Top-8 routing control. On the compression side, calibration-dependent pruners such as \texttt{SparseGPT} \citep{frantar2023sparsegpt} and \texttt{Wanda} \citep{sun2024wanda} require corpus passes, whereas recent calibration-free MoE methods score expert parameters directly: \textbf{AIMER} \citep{liu2026aimer} ranks experts via weight concentration ($\mathrm{mean}(\abs{W})/\mathrm{RMS}(W)$), and \textbf{ACE} \citep{xu2026ace} skips dynamic expert slots via spectral and router-conditioned proxies while preserving the Top-1 expert. Unlike \texttt{AIMER}, which evaluates experts in isolation from $W_E$ and $W_{\text{router}}$, W-EMG scores experts jointly across router kurtosis, vocabulary Top-8 footprint, and Frobenius energy---consistently surpassing \texttt{AIMER} on \texttt{WikiText-2} \citep{merity2017pointer}.
+
+\section{Weight-Space Electromyography: Methodology \& Numerical Hardening}
+\label{sec:methodology}
+
+Let a causal Transformer have vocabulary $V$, hidden dimension $d$, embedding matrix $W_E \in \R^{V \times d}$, unembedding matrix $W_U \in \R^{V \times d}$, and $L$ blocks indexed by $l \in \{0,\dots,L-1\}$. Each block $l$ applies a pre-MLP normalization $\mathrm{Norm}_l$ followed by either a \texttt{SwiGLU} MLP ($f(x) = (\mathrm{SiLU}(x W_{\text{gate}}^{(l)}) \odot (x W_{\text{up}}^{(l)})) W_{\text{down}}^{(l)}$ with rows $w_{g,i}, w_{u,i}, w_{\text{out},i} \in \R^d$), a \texttt{GELU+Bias} MLP ($f(x) = \mathrm{GELU}(x W_{\text{in}}^{(l)} + b_{\text{in}}^{(l)}) W_{\text{out}}^{(l)} + b_{\text{out}}^{(l)}$), or an MoE router $W_{\text{router}}^{(l)} \in \R^{K \times d}$ selecting the Top-$k$ experts $\{E_{l,e}\}_{e=0}^{K-1}$ per token.
+
+\subsection{Backbone Normalization \& Zero-Centered \texorpdfstring{\texttt{RMSNorm}}{RMSNorm} Compensation}
+\label{sec:norm_comp}
+Static projection from residual space onto weights requires accounting for both pre-MLP normalization $\mathrm{Norm}_l$ (scaling vectors onto the activation sphere, such as standard \texttt{RMSNorm} \citep{zhang2019root} or \texttt{LayerNorm}) and the final normalization $\mathrm{Norm}_{\text{final}}$ feeding $W_U$. Some recent backbones parameterize \texttt{RMSNorm} weights around zero so the effective multiplicative gain is $\gamma = 1 + w$ rather than $w$. Naive multiplication by raw scale weights would invert signs wherever $w \approx -1$ or mis-scale near-zero weights.
+
+Our normalization inspector systematically checks both architecture class signatures (\texttt{Qwen3}, \texttt{Gemma}) and empirical gain distributions, checking whether mean raw weights are near zero ($\abs{\bar{w}} < 0.5$ with negative entries) and triggering explicit sanity warnings when intermediate layers exhibit small positive means. Notably, across our evaluated suite, \texttt{Qwen2.5-1.5B} (\texttt{Qwen2RMSNorm}, final gain $3.460$), \texttt{SmolLM2-1.7B} (\texttt{LlamaRMSNorm}, final gain $1.331$, despite early layers showing small positive means $0.067$--$0.144$), \texttt{Pythia-1B} (\texttt{LayerNorm}, $2.552$), and \texttt{OLMoE-1B-7B-0924} (\texttt{OlmoeRMSNorm}, $2.180$) all employ standard unshifted gains ($\gamma_l = w_{\text{norm}}^{(l)}$) safely without sign inversion while preserving forward compatibility with zero-centered architectures.
+
+\subsection{Phase 1: Static Ohmmeter, Closed-Form Sphere Bounds \& Router Atlas}
+\label{sec:method_phase1}
+
+\paragraph{Input Normalization Manifold \& Trigger Pole.}
+Given the pre-MLP norm applied to isolated token embeddings $E_l = \mathrm{Norm}_l(W_E) \in \R^{V \times d}$, Phase~1 measures neuron $i$'s unigram receptive field $a_{l,i} \in \R^V$:
+\begin{equation}
+a_{l,i}^{\text{SwiGLU}} = \mathrm{SiLU}(E_l w_{g,i}) \odot (E_l w_{u,i}), \qquad
+a_{l,i}^{\text{GELU}} = \mathrm{GELU}(E_l w_{\text{in},i} + b_{\text{in},i}).
+\end{equation}
+From $a_{l,i}$, we compute both its vocabulary-wide trigger RMS amplitude and the top activating tokens. Crucially, however, single-token embeddings occupy only a discrete subset of $\R^d$ and can miss multi-token or contextual capacity. We therefore derive \emph{exact symmetric closed-form upper bounds} over the theoretical pre-MLP normalization sphere of radius $\sqrt{d}$:
+
+\begin{proposition}[Symmetric Pre-MLP Norm-Sphere Ceilings]
+\label{prop:sphere_ceilings}
+Let $\tilde{w}_g = \gamma_l \odot w_{g,i}$, $\tilde{w}_u = \gamma_l \odot w_{u,i}$, and $\tilde{w}_{\text{in}} = \gamma_l \odot w_{\text{in},i}$ denote gain-folded input weights.
+\begin{enumerate}[leftmargin=1.4em,itemsep=1pt,topsep=1pt]
+    \item \textbf{\texttt{SwiGLU} 2D Subspace Sphere Reduction:} For $x \in \R^d$ after unit-RMS \texttt{RMSNorm} ($\norm{x}_2 = \sqrt{d}$), the supremum $\sup_{\norm{x}_2=\sqrt{d}} \mathrm{SiLU}(x^\top \tilde{w}_g)\,(x^\top \tilde{w}_u)$ is achieved strictly inside $\mathrm{span}(\tilde{w}_g, \tilde{w}_u)$, reducing the $d$-dimensional non-convex program exactly to a 1D angular sweep $x(\theta) = \sqrt{d}(\cos\theta\,q_1 + \sin\theta\,q_2)$ in an orthonormal basis $(q_1, q_2)$ of $\mathrm{span}(\tilde{w}_g, \tilde{w}_u)$ (evaluated over $N=512$ angles, yielding discretization error $\mathcal{O}(\Delta\theta^2) \approx 5\times 10^{-5}$).
+    \item \textbf{\texttt{GELU+LayerNorm} Cauchy-Schwarz Ceiling:} After unit-variance zero-mean \texttt{LayerNorm} ($\mathbf{1}^\top x = 0$, $\norm{x}_2 = \sqrt{d}$), centering $\tilde{w}_{\text{in}}^\perp = \tilde{w}_{\text{in}} - \frac{1}{d}(\mathbf{1}^\top \tilde{w}_{\text{in}})\mathbf{1}$ yields the exact pre-activation extrema $z_{\pm} = b_{\text{in},i} + \beta_{\text{LN},i} \pm \sqrt{d}\norm{\tilde{w}_{\text{in}}^\perp}_2$ (with bias shift $\beta_{\text{LN},i} = b_{\text{norm},l}^\top w_{\text{in},i}$), so the exact norm-sphere ceiling is $\max(\mathrm{GELU}(z_+), \mathrm{GELU}(z_-))$.
+\end{enumerate}
+\end{proposition}
+Proofs of all propositions appear in Appendix~\ref{app:proofs}. Unlike ad-hoc $4\sigma$ heuristics, Proposition~\ref{prop:sphere_ceilings} places \texttt{SwiGLU} and \texttt{GELU+Bias} on mathematically symmetric capacity scales.
+
+\paragraph{Two-Pass Centered \texttt{FP64} Vocabulary Excess Kurtosis.}
+Following \citet{avrahamy2026disentangling}, we score output-pole monosemanticity via excess kurtosis over the full vocabulary $V$ applied to centered gain-folded output logits $u_i = \gamma_{\text{final}} \odot w_{\text{out},i}$ (or after \texttt{LayerNorm} mean subtraction $w_{\text{out},i} - \bar{w}_{\text{out},i}\mathbf{1}$ for \texttt{Pythia}):
+\begin{equation}
+\ell_{i} = W_U u_i \in \R^V, \qquad
+\kappa_i^{\text{out}} = \frac{\frac{1}{V}\sum_{v=1}^V (\ell_{i,v} - \mu_i)^4}{\left(\frac{1}{V}\sum_{v=1}^V (\ell_{i,v} - \mu_i)^2\right)^2} - 3.
+\end{equation}
+Naive single-pass power sums in \texttt{FP32} suffer catastrophic cancellation on large vocabularies ($V=151,936$) and violate scale invariance when $\norm{u_i}$ is tiny due to naive variance floors ($10^{-12}$). We precompute the vocabulary mean vector $\bar{w}_U = \frac{1}{V}\sum_{v=1}^V W_{U,v} \in \R^d$ in \texttt{FP64}, obtain the exact logit mean $\mu_i = \bar{w}_U^\top u_i$ analytically in Pass~1, factor out $\norm{u_i}_2$ so \texttt{FP16}/\texttt{FP32} chunked matrix multiplication operates purely on unit directions $\hat{u}_i$, and accumulate centered $m_2, m_4$ in \texttt{FP64} with a strict scale-invariant guard $m_2 \le 10^{-24}$ (Appendix~\ref{app:proofs}, Proposition~\ref{prop:fp64_scale}). We further compute trigger excess kurtosis $\kappa_i^{\text{trig}}$ over $a_{l,i}$ using identical bounded-memory chunked \texttt{FP64} accumulation.
+
+\paragraph{Zero-Inference MoE Router-Vocabulary Atlas.}
+\label{sec:method_moe}
+For \texttt{OLMoE-1B-7B-0924} ($L=16, K=64$, Top-8 routing per layer), we bypass corpus passes completely. We project normalized embeddings onto each layer's router gate, $R_l = E_l W_{\text{router}}^{(l)\top} \in \R^{V \times K}$, extracting per-expert: (i) \textbf{router excess kurtosis} $\kappa_{\mathrm{router}}(l,e)$ across the $V$ vocabulary logits, (ii) \textbf{zero-inference Top-8 routing footprint} $f_{\text{top8}}(l,e) = \frac{1}{V}\sum_{v=1}^V \mathbb{I}[e \in \mathrm{Top8}(R_{l,v,:})]$, (iii) \textbf{expert Frobenius energy} $\norm{E_{l,e}}_F = \sqrt{\norm{W_g}_F^2 + \norm{W_u}_F^2 + \norm{W_d}_F^2}$, and (iv) effect-pole vocabulary projections of expert columns to assign domain tags and extract top vocabulary triggers. Combining low $\kappa_{\mathrm{router}}$, low $f_{\text{top8}}$, and low normalized energy (excluding Layer~$0$--$2$ early lexical/scaffolding bands and any structural sinks) defines W-EMG's \textbf{``Dark-Purple Safe Grafting Rooms.''}
+
+\subsection{Phase 2: Smooth-Surrogate \texorpdfstring{\texttt{Reverse-Clamp}, \texttt{PEZ}}{Reverse-Clamp, PEZ}, and Sink Isolation}
+\label{sec:method_phase2}
+
+\paragraph{Eliminating the \texttt{GELU} and \texttt{SiLU} Zero-Gradient Traps.}
+To distinguish genuinely dead neurons from contextually gated silent specialists, Phase~2 performs end-to-end gradient ascent through the frozen attention-plus-norm prefix up to layer $l$'s pre-activation on a short $T=4$ token sequence. A naive continuous objective $\max_x \mathrm{GELU}(z)$ or $\mathrm{clamp\_min}(0)$ stalls completely whenever $z_0 \le 0$ ($\nabla_z \mathrm{GELU}(z) \approx 0$ on the flat negative tail) or in \texttt{SwiGLU} near $\mathrm{SiLU}(-1.28)$. We discovered in preliminary ablations that naive \texttt{F.gelu(z).clamp\_min(0)} manufactured a spurious $>50\%$ ``clinical death'' rate on \texttt{Pythia-1B}!
+
+We replace discrete/clamped activations during continuous ascent and discrete search with smooth, strictly-positive-gradient surrogates:
+\begin{equation}
+s_{\text{GELU}}(z) = z, \qquad
+s_{\text{SwiGLU}}(g, u) = \mathrm{softplus}(g)\,\sqrt{u^2 + 10^{-4}},
+\end{equation}
+maximizing $\max_{t} s(\cdot)$ over the sequence while simultaneously pairing continuous input-embedding ascent with \textbf{Straight-Through \texttt{PEZ}} discrete optimization \citep{wen2023hard} directly on $W_E$. Non-circular stratification selects dormant vs.\ lowest-capacity candidate pools from Phase~1 trigger metrics and norm-sphere bounds without leaking target responses.
+
+\paragraph{Strict Position-Matched Controls.}
+Under Rotary Position Embeddings (\texttt{RoPE}; \citealt{su2024roformer}), comparing a 4-token context sequence $[t_0,t_1,t_2,t_3]$ against a bare 1-token prompt $[t_k]$ confounds multi-token contextual composition with positional index ($p>0$ vs.\ $p=0$). We enforce strict position-matched controls: (a) 4-token homogeneous repeats $[t_k, t_k, t_k, t_k]$ and (b) neutral-carrier insertions (replacing non-target positions with neutral tokens from \texttt{[' the', ' in', ' of', ' and']}) evaluated at every matching position $0\dots 3$. True \textbf{contextual \texttt{AND}-gate synergy} is measured as $\mathrm{Synergy}_{l,i} = \mathrm{act}_{\text{context-4tok}} / \max(\mathrm{act}_{\text{pos-max}}, 10^{-2})$ (with a $10^{-2}$ stability floor preventing division by zero when position-matched controls are strictly silent), tested via two-sided paired Wilcoxon signed-rank tests with $95\%$ bootstrap confidence intervals.
+
+\paragraph{Isolating the Structural-Sink Caste.}
+Massive-activation channels \citep{sun2024massive} can exhibit flat unembedding kurtosis ($\kappa^{\mathrm{out}} \approx 0.1$) and non-uniform single-token triggers (Static Trigger = No), causing zero-data saliency rules to mistake them for prunable low-utility units. W-EMG applies both a static geometry detector ($\mathrm{CV}_{\text{vocab}}<0.35$ \& $\mathrm{mean}>10\cdot\mathrm{median}$, or $|\cos(w_g,\bar{e})|,|\cos(w_u,\bar{e})|>0.80$) and an ultra-fast ($48$ probe sentences, $<2\text{\,s}$) live micro-calibration pass flagging units with extreme temporal concentration ($\mathrm{CV}_{\text{live}} > 2.5$ with $\max_{\text{live}} > 10\cdot P_{95}$, or $\mathrm{CV}_{\text{live}}<0.25$, or $\max_{\text{live}}>50\cdot\mathrm{median}$), isolating a protected structural-sink caste excluded from surgical removal.
+
+\subsection{Phase 3: Causal Clamping, Dense Pruning \& Why \texorpdfstring{\texttt{AIMER}}{AIMER} Collapses}
+\label{sec:method_phase3}
+
+\paragraph{Physiological Causal Clamping (Phase 3a).}
+During live inference on probe prompts, we clamp target neuron $(l, i)$ to a model-calibrated physiological amplitude $c_l = \max(2.0 \cdot P_{99}^{(l)}, 2.0)$ rather than an arbitrary constant, and measure full-vocabulary logit shift $\Delta\text{logits} \in \R^V$ against the unperturbed pass. We compute Pearson $r$, Spearman $\rho$, Top-$1\%$ promoted-token hit rate, and promoted/random/suppressed logit shifts with $95\%$ bootstrap CIs, comparing late-half vs.\ early-third layers.
+
+\paragraph{Dense \& MoE Pruning Regimes (Phases 3b--3c).}
+All perplexity evaluations run contiguously on \texttt{wikitext-2-raw-v1} ($32$ non-overlapping $512$-token chunks $= 16,352$ target next-token predictions; \citealt{merity2017pointer}). On dense models, we evaluate late-half vs.\ early-half pruning ($5\%$--$40\%$) against Zero-Data $L_2$ Output Magnitude ($\norm{\gamma_{\text{final}} w_{\text{out}}}_2$), Random ($3$ seeds), and Inverse controls. On \texttt{OLMoE-1B-7B-0924}, we evaluate $k \in \{8, 16, 32, 64, 128\}$ experts under both (a) \textbf{Pre-Graft Weight Zeroing} (simulating zero-residual modular safe rooms where expert weights are wiped cleanly) and (b) \textbf{True Router-Masked Pruning}, via reversible interception of the router's pre-softmax linear projection, injecting $-10^4$ onto masked expert logits prior to softmax and Top-8 selection. Both regimes benchmark directly against published \textbf{AIMER (2026)} \citep{liu2026aimer}, $\text{AIMER}(W) = \mathrm{mean}(\abs{W})/\mathrm{RMS}(W)$:
+
+\begin{proposition}[Analytical Gaussian Collapse of \texttt{AIMER}]
+\label{prop:aimer_collapse}
+Let an expert weight tensor $W \in \R^N$ consist of i.i.d.\ zero-mean Gaussian entries $W_j \sim \mathcal{N}(0, \sigma^2)$ with arbitrary variance $\sigma^2 > 0$. As $N \to \infty$, \textnormal{\texttt{AIMER}} converges almost surely to a scale-free constant independent of $\sigma$ and extrinsic functional coupling:
+\begin{equation}
+\mathrm{AIMER}(W) = \frac{\frac{1}{N}\sum_{j=1}^N \abs{W_j}}{\sqrt{\frac{1}{N}\sum_{j=1}^N W_j^2}} \xrightarrow{\text{a.s.}} \frac{\E[\abs{W_j}]}{\sqrt{\E[W_j^2]}} = \frac{\sigma \sqrt{2/\pi}}{\sigma} = \sqrt{\frac{2}{\pi}} \approx 0.79788.
+\end{equation}
+\end{proposition}
+Because trained MLP experts lack extreme weight outliers, \texttt{AIMER} exhibits near-zero dynamic range across experts---a prediction verified directly on \texttt{OLMoE}, where all top-16 safe rooms have $\mathrm{AIMER} \in [0.7773, 0.7961]$ (Table~\ref{tab:app_olmoe_rooms}).
+
+\section{Diagnostic \& Causal Validation Across Four Model Families}
+\label{sec:dense_results}
+
+\wemgTableOne
+
+Table~\ref{tab:master_cross_family} summarizes all diagnostic, wake-up, and causal verification results across our four model families. Phase~1 zero-inference scans complete in $8.44\text{\,s}$ (\texttt{OLMoE}, $1,024$ experts), $21.58\text{\,s}$ (\texttt{Pythia-1B}, $131,072$ neurons), $31.74\text{\,s}$ (\texttt{SmolLM2-1.7B}, $196,608$ neurons), and $173.76\text{\,s}$ (\texttt{Qwen2.5-1.5B}, $250,880$ neurons across $V=151,936$) with zero forward passes (Figure~\ref{fig1_wakeup}, left).
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig1_static_and_wakeup.pdf}
+    \caption{\textbf{Left:} Zero-inference Phase~1 scan wall time for dense models on a single NVIDIA Tesla T4 GPU ($0$ forward passes; \texttt{OLMoE-1B-7B-0924} completed in $8.44\text{\,s}$ on a single NVIDIA L4 GPU). \textbf{Right:} Live forward-pass Phase~2 wake-up amplitude comparing dormant specialists on static W-EMG triggers against standard English and random-token controls (and lowest-capacity candidates).}
+    \label{fig1_wakeup}
+\end{figure}
+
+\subsection{Zero True Clinical Death \& Smooth-Surrogate Wake-Up}
+\label{sec:wakeup_results}
+
+Across all tested unigram-silent neuron pools ($24$ neurons per dense family), smooth-surrogate E2E \texttt{Reverse-Clamp} + Straight-Through \texttt{PEZ} establishes \textbf{0.0\% true clinical death} in \texttt{Qwen2.5-1.5B} ($91.7\%$ discrete 4-token unlock), \texttt{SmolLM2-1.7B} ($100.0\%$ unlock), and \texttt{Pythia-1B} ($100.0\%$ unlock; Figure~\ref{fig5_and_death}, left). On dormant specialist pools ($20$ neurons per model), W-EMG's zero-inference unigram triggers alone win against both standard English and random tokens at $50.0\%$ ($3.58\times$ median gain, $p=3.54\times 10^{-4}$ vs.\ std, $p=9.54\times 10^{-7}$ vs.\ rand) on \texttt{Qwen2.5}, $55.0\%$ ($2.33\times$, $p=1.81\times 10^{-5}$) on \texttt{SmolLM2}, and $90.0\%$ ($32.57\times$, $0.043 \to 1.925$, $p=1.91\times 10^{-6}$) on \texttt{Pythia-1B} (Figure~\ref{fig1_wakeup}, right). Critically, replacing ReLU-era clamped objectives (\texttt{F.gelu(z).clamp\_min(0)}) with strictly-positive-derivative smooth surrogates eliminates the artificial $>50\%$ \texttt{Pythia-1B} death artifact caused by flat negative \texttt{GELU} gradients.
+
+\subsection{Separating Contextual Multi-Token \texorpdfstring{\texttt{AND}}{AND}-Gates from \texorpdfstring{\texttt{RoPE}}{RoPE} Position Effects}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig5_swiglu_and_gate_vs_gelu_death.pdf}
+    \caption{\textbf{Left:} True clinical death ($0.0\%$ across all three dense families) vs.\ contextual unlock rate ($91.7\%$--$100.0\%$) under smooth-surrogate E2E \texttt{Reverse-Clamp}. \textbf{Right:} Position-matched single-token repeat $[t_k]^4$ vs.\ 4-token cooperative \texttt{PEZ} context vs.\ continuous ascent (symlog scale), isolating true multi-token \texttt{AND}-gates from \texttt{RoPE} positional effects.}
+    \label{fig5_and_death}
+\end{figure}
+
+Figure~\ref{fig5_and_death} (right) demonstrates why position-matched controls are mandatory for mechanistic claims on \texttt{RoPE} transformers:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt,topsep=2pt]
+    \item \textbf{\texttt{Qwen2.5-1.5B} Genuine Semantic Synergy:} Isolated unigrams ($0.095$) and position-matched 4-token repeats ($0.095$, max single $0.446$) both remain near silent, whereas cooperative 4-token \texttt{PEZ} prompts jump to $1.516$ median activation ($1.88\times$ position-matched synergy, $p=8.34\times 10^{-6}$). Top units such as \texttt{L27\#8398} achieve \textbf{46.79$\times$} synergy ($0.332$ pos-matched max $\to 15.52$ on bilingual planning prompt \textit{anpai}, \texttt{\textvisiblespace arrangements}, \textit{shangliang}, \texttt{\textvisiblespace scheduling}; Appendix Table~\ref{tab:app_and_gates}).
+    \item \textbf{\texttt{Pythia-1B} High-Gain Contextual Gating:} Unigram-silent units climb from $1.226$ (pos-matched repeat) to $2.028$ on 4-token context ($1.53\times$ synergy, $p=0.003$; \texttt{L8\#3422} leaps $0.000 \to 1.758$, $175.78\times$).
+    \item \textbf{\texttt{SmolLM2-1.7B} Mixed Positional vs.\ Semantic Gating:} Remarkably, moving an identical token from isolated Pos-$0$ ($0.039$) to position-matched 4-token repeat ($0.462$) already unlocks nearly $12\times$ amplitude via \texttt{RoPE}/non-Pos-0 mechanics; consequently, median 4-token synergy ($1.20\times$ at $1.201$) is statistically non-significant ($p=0.273$) overall even though genuine semantic \texttt{AND}-gates such as \texttt{L6\#2775} reach $8.35\times$. Without position-matched controls, \texttt{RoPE} positional unlocking would be misattributed to cross-token composition.
+\end{itemize}
+
+\subsection{Empirical Discovery: Post-Attention Massive-Activation Sinks (\texorpdfstring{\texttt{CV} $\approx 3.64$}{CV ~ 3.64})}
+\label{sec:sinks_discovery}
+
+A critical negative-then-positive empirical finding emerges in Table~\ref{tab:master_cross_family} and Appendix Table~\ref{tab:app_sinks}: across all four models, \textbf{$N_{\text{sink}}^{\text{static}} = 0$}, whereas the $<2\text{\,s}$ 48-sentence live micro-pass isolates \textbf{54} sinks in \texttt{Qwen2.5-1.5B} (concentrated in early layers $1$--$5$ [$39$ units] and late layers $26$--$27$ [$15$ units]), \textbf{13} in \texttt{SmolLM2-1.7B}, \textbf{1} in \texttt{Pythia-1B}, and \textbf{0} in \texttt{OLMoE-1B-7B-0924}.
+
+Why did static zero-data scanning assign Static Trigger = No to all $54$ \texttt{Qwen2.5} sinks? Inspecting \texttt{L26\#2908} ($\max_t \abs{a_i(t)} = 4,928.0$, $\mathrm{mean}_t \abs{a_i(t)} = 319.15$) and \texttt{L1\#5601} ($\max_t \abs{a_i(t)} = 4,888.0$) reveals flat unembedding excess kurtosis ($\kappa^{\mathrm{out}} = 0.091$ and $0.101$) and normal single-token embedding cosine geometry. Moreover, nearly every top sink across all three dense families exhibits a strikingly invariant temporal signature: \textbf{$\mathrm{CV}_{\mathrm{live}} \approx 3.63$--$3.71$} with $\max/\mathrm{mean} \approx 14.6$--$17.5$ (Table~\ref{tab:app_sinks}). On $T \approx 15$--$16$-token probe sequences, a channel that fires exclusively on a \emph{single} anchor token (such as BOS / position-$0$ attention sink) has theoretical coefficient of variation $\mathrm{CV} = \sqrt{T - 1} \approx \sqrt{14.5} \approx 3.81$ and $\max/\mathrm{mean} = T$. Thus, these channels are \textbf{post-attention positional/BOS massive-activation sinks} \citep{sun2024massive,xiao2024efficient} synthesized dynamically by causal self-attention---a phenomenon completely absent from \texttt{OLMoE}'s routed experts ($0$ sinks) and cleanly isolated for surgical protection by a negligible $<2\text{\,s}$ micro-pass.
+
+\subsection{Full-Vocabulary Causal Clamping \& Depth Duality}
+\label{sec:causal_depth}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig2_causal_verification.pdf}
+    \caption{\textbf{Left:} Physiological causal clamping shifts live next-token logits sharply positively on W-EMG Top-8 promoted tokens ($+0.73$ to $+1.06$) and negatively on suppressed tokens ($-0.60$ to $-2.11$), with $\approx 0.00$ shift on random tokens. \textbf{Right:} Full-vocabulary ($V \in [49\text{k},152\text{k}]$) Pearson $r$ with $95\%$ bootstrap CIs reveals high late-half causal fidelity ($0.860$--$0.988$) vs.\ weak early-third readout ($0.191$--$0.318$).}
+    \label{fig2_causal}
+\end{figure}
+
+In Phase~3a (Figure~\ref{fig2_causal}), clamping late-half high-kurtosis neurons to $c_l = \max(2.0\cdot P_{99}^{(l)}, 2.0)$ produces directional live logit shifts across the full $49\text{k}$--$152\text{k}$ vocabulary matching W-EMG's static output pole: Pearson $r = \mathbf{0.942}$ ($95\%$ CI $[0.931, 0.951]$, Spearman $\rho=0.911$, $100.0\%$ Top-$1\%$ hit rate) on \texttt{Qwen2.5-1.5B}, $r = \mathbf{0.860}$ ($[0.841, 0.880]$, $\rho=0.793$, $99.6\%$ hit) on \texttt{SmolLM2-1.7B}, and $r = \mathbf{0.988}$ (median $0.999$, $[0.979, 0.996]$, $\rho=0.976$, $100.0\%$ hit) on \texttt{Pythia-1B}. In stark contrast, early-third neurons drop to $r = 0.310$, $0.191$, and $0.318$ respectively: early MLP layers compute intermediate residual-stream scaffolding rather than direct vocabulary writes.
+
+\section{Surgical Applications: MoE Safe Grafting \& Pruning vs.\ Dense Boundaries}
+\label{sec:surgical}
+
+\subsection{Zero-Inference MoE Router Tomography \& Live Steering (\texorpdfstring{\texttt{OLMoE-1B-7B-0924}}{OLMoE-1B-7B-0924})}
+\label{sec:moe_results}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig4_olmoe_expert_atlas.pdf}
+    \caption{\textbf{Left:} Zero-inference router specialization atlas ($\log(1 + \kappa_{\mathrm{router}})$) across all $1,024$ experts ($16 \times 64$) computed in $8.44\text{\,s}$ with $0$ forward passes, exposing a pronounced Layer-1 lexical specialization band (up to $\kappa_{\mathrm{router}}=11.211$) vs.\ low-kurtosis Layers $3$--$15$. \textbf{Right:} Live forward-pass Top-8 routing hit rate ($88.3\%$ on static triggers vs.\ $7.3\%$ random and $12.5\%$ uniform baseline; dormant experts awaken $18.4\% \to 57.8\%$).}
+    \label{fig4_olmoe_atlas}
+\end{figure}
+
+Figure~\ref{fig4_olmoe_atlas} visualizes the zero-inference specialization atlas of \texttt{OLMoE-1B-7B-0924}. Expert selectivity is strongly stratified by depth: Layer~$1$ concentrates extreme vocabulary specialists (reaching $\kappa_{\mathrm{router}} = 11.211$ on \texttt{L1E16} for multilingual/non-ASCII BPE pieces and $\kappa_{\mathrm{router}} = 8.225, 7.320, 6.849$ on morphological suffixes \texttt{y/le/les}, \texttt{on/ons}, \texttt{ist/ism}; Appendix Table~\ref{tab:app_olmoe_specs}), whereas middle and late layers ($L3$--$L15$) contain diffuse low-kurtosis ``dark-purple rooms.'' Across $32$ tested specialists, feeding static top triggers without calibration forces the live Top-8 router to select the predicted expert \textbf{88.3\%} of the time (vs.\ $7.3\%$ on random tokens and $12.5\%$ uniform chance). Even across $16$ dormant lowest-footprint experts, static triggers lift live Top-8 selection over $3\times$ from $18.4\% \to \mathbf{57.8\%}$.
+
+\subsection{Calibration-Free MoE Surgery vs.\ \texorpdfstring{\texttt{AIMER (2026)}}{AIMER (2026)} on \texorpdfstring{\texttt{WikiText-2}}{WikiText-2}}
+\label{sec:moe_pruning}
+
+\wemgTableTwo
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig6_olmoe_safe_grafting_ablation.pdf}
+    \caption{Calibration-free MoE surgery on \texttt{OLMoE-1B-7B-0924} (\texttt{wikitext-2-raw-v1}, $16,352$ tokens, baseline $\mathrm{PPL}=10.207$). \textbf{Left:} Pre-graft weight zeroing (modular safe-room readiness). \textbf{Center:} True reversible router-masked Top-8 pruning. \textbf{Right:} Layers $3$--$15$ ($832$ experts) projection highlighting Top-16 Dark-Purple Safe Grafting Rooms.}
+    \label{fig6_olmoe_graft}
+\end{figure}
+
+Table~\ref{tab:olmoe_surgery} and Figure~\ref{fig6_olmoe_graft} compare calibration-free expert pruning strategies across $k \in \{8, 16, 32, 64, 128\}$ experts on contiguous \texttt{WikiText-2}. Two decisive patterns emerge:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt,topsep=2pt]
+    \item \textbf{Uniform Victory Over \texttt{AIMER (2026)}:} Under both pre-graft weight zeroing and true router-masked pruning, W-EMG Safe Rooms achieve strictly lower perplexity than both \texttt{AIMER (All L0--L15)} and \texttt{AIMER (L3--L15)} at \textbf{every single budget} ($8, 16, 32, 64, 128$ experts). At $128$ experts ($12.5\%$ total expert removal), W-EMG delivers \textbf{12.608} vs.\ \textbf{15.989} PPL ($-3.38$ PPL) in pre-graft zeroing and \textbf{13.294} vs.\ \textbf{15.665} PPL ($-2.37$ PPL) under router-masked pruning, also decisively beating $3$-seed Random ($13.475\pm 0.909$ / $13.761\pm 0.944$) and high-impact or early Layer $0$--$2$ specialists ($16.451$).
+    \item \textbf{The \texttt{Frobenius} Crossover \& Empirical Validation of Proposition~\ref{prop:aimer_collapse}:} Pure Frobenius norm ($\norm{E_{l,e}}_F$) excels at tiny budgets ($8$--$32$ experts: $10.230$--$10.701$ masked) by removing near-empty low-norm experts, then \emph{crosses over sharply} and collapses to $15.650$ masked ($14.373$ zeroed) at $128$ experts once compact, low-norm lexical specialists are hit. Conversely, W-EMG anchors safety on \emph{extrinsic} router-vocabulary geometry, confirming why \texttt{AIMER}'s internal score stalls inside $[0.7773, 0.7961] \approx \sqrt{2/\pi}$ (Proposition~\ref{prop:aimer_collapse}).
+\end{enumerate}
+
+\subsection{Dense \texorpdfstring{\texttt{WikiText-2}}{WikiText-2} Pruning Boundaries \& the Multilingual \texorpdfstring{\texttt{AND}}{AND}-Gate Anomaly}
+\label{sec:dense_pruning}
+
+\wemgTableThree
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig3_surgical_pruning.pdf}
+    \caption{Dense MLP zero-data surgical pruning on \texttt{wikitext-2-raw-v1} ($16,352$ tokens, log scale) across $5\%$--$40\%$ half-block sparsity. While W-EMG Two-Gate prevents naive $L_2$-magnitude collapse ($5.7\times$ better on \texttt{Qwen2.5} and $3.5\times$ on \texttt{SmolLM2} at $20\%$), single-token static pruning on dense MLPs meets an intrinsic contextual \texttt{AND}-gate ceiling relative to MoE routers.}
+    \label{fig3_dense_pruning}
+\end{figure}
+
+Table~\ref{tab:dense_pruning} and Figure~\ref{fig3_dense_pruning} report an equally important negative/boundary result on dense models that explains precisely when zero-data pruning works and when it breaks down:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt,topsep=2pt]
+    \item \textbf{Early-Half Residual-Scaffolding Collapse:} Matching Phase~3a's early-third correlation drop ($r=0.191$--$0.318$), pruning early half-layers causes catastrophic collapse across all families at $20\%$ sparsity (\texttt{Qwen2.5}: $130.41$; \texttt{SmolLM2}: $146.37$; \texttt{Pythia-1B}: $1,818.11$ PPL).
+    \item \textbf{\texttt{Two-Gate} Superiority Over $L_2$ Magnitude vs.\ Dense Random Ceiling:} On \texttt{SwiGLU}, naive zero-data $L_2$ output magnitude explodes (\texttt{Qwen2.5} at $20\%$: $223.93$, at $40\%$: $3,628.74$; \texttt{SmolLM2} at $20\%$: $62.97$, at $40\%$: $636.23$), because \texttt{SwiGLU}'s multiplicative gate can amplify small-norm projections arbitrarily on unseen directions. \texttt{W-EMG Late Two-Gate} cuts PPL by \textbf{5.7$\times$} on \texttt{Qwen2.5} ($39.28$) and \textbf{3.5$\times$} on \texttt{SmolLM2} ($17.89$, statistically tied with Random $17.63 \pm 0.28$, and edging out Random at $30\%$--$40\%$ [$26.51$ vs.\ $26.95$; $41.20$ vs.\ $45.14$]). Yet on \texttt{Qwen2.5} and \texttt{Pythia}, zero-data dense pruning still lags uniform Random ($39.28$ vs.\ $17.70$; $37.52$ vs.\ $26.56$ at $20\%$).
+    \item \textbf{Explaining the \texttt{Qwen2.5} \texttt{Inverse Late Control} Anomaly:} Notice a striking cross-family divergence in Table~\ref{tab:dense_pruning}: pruning the \emph{highest} unigram-energy neurons (\texttt{Inverse Late Control}) destroys \texttt{Pythia-1B} ($6,113.28$ PPL at $40\%$) and degrades \texttt{SmolLM2} ($52.36$ vs.\ $41.20$), yet yields the \emph{lowest} perplexity on \texttt{Qwen2.5-1.5B} ($30.79$ at $40\%$ vs.\ Random $36.30$ and \texttt{Two-Gate} $82.19$). The mechanism is directly rooted in corpus-vocabulary alignment: \texttt{Qwen2.5} allocates a $151,936$-token multilingual, CJK, and code vocabulary, so neurons with the largest mean single-token unigram drive are disproportionately dedicated to non-English scripts rarely activated on English \texttt{WikiText-2}; conversely, neurons with \emph{low} isolated unigram energy are heavily enriched for \emph{English multi-token contextual \texttt{AND}-gates} (such as \texttt{L27\#8398}, Table~\ref{tab:app_and_gates}), whose removal damages contiguous English prose far more than deleting multilingual specialists.
+\end{enumerate}
+
+\paragraph{Byte-BPE Fragment Diagnostics.}
+Across trigger tables in raw JSON logs, BPE subword triggers decoded in isolation occasionally emit Unicode replacement glyphs (\texttt{\textbackslash ufffd}). CPU inspection of the exact fast tokenizers confirms this is inherent to byte-level BPE vocabularies rather than decoding corruption: \texttt{Qwen2.5} contains $1,457 / 151,665$ ($0.96\%$) isolated partial-UTF-8 pieces, \texttt{SmolLM2} $314 / 49,152$ ($0.64\%$), \texttt{Pythia} $486 / 50,277$ ($0.97\%$), and \texttt{OLMoE} $486 / 50,280$ ($0.97\%$). Our table generator sanitizes every such token cleanly into \texttt{<UTF8-frag>} with zero broken glyphs.
+
+\section{Limitations, Broader Impact \& Conclusion}
+\label{sec:conclusion}
+
+\paragraph{Why Zero-Data Surgery Thrives on MoEs Yet Hits a Ceiling on Dense MLPs.}
+Our cross-family evidence resolves an open question in calibration-free compression: MoE architectures factor token routing through an explicit linear bottleneck $W_{\text{router}}^{(l)}$ directly aligned with normalized token embeddings ($\text{88.3\%}$ live Top-8 steering), enabling calibration-free W-EMG to outperform \texttt{AIMER (2026)} everywhere and preserve safe functional rooms up to $128$ experts. Dense MLPs lack an explicit router; single-token unigram probes cannot observe post-attention cross-token composition (\texttt{AND}-gates) or attention-driven massive-activation sinks ($\mathrm{CV}_{\mathrm{live}} \approx 3.64$). For modular parameter-efficient grafting frameworks operating on hybrid dense or gated-recurrence blocks, our findings motivate a minimal hybrid score---pairing $75\%$ micro-calibrated live drive (to capture sinks and contextual \texttt{AND}-gates in $<2\text{\,s}$) with $25\%$ static W-EMG vocabulary kurtosis---rather than relying on pure zero-data dense pruning alone.
+
+\paragraph{Limitations \& Broader Impact.}
+All experiments span $1\text{B}$--$7\text{B}$ open-weight base checkpoints (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}, \texttt{OLMoE-1B-7B-0924}) on \texttt{WikiText-2}; evaluating instruction-tuned, zero-centered \texttt{RMSNorm} ($1+w$), and $70\text{B}+$ sparse MoE models across multilingual benchmarks remains key future work. Scientifically, static weight-space electromyography reduces unnecessary GPU profiling energy and makes auditing latent/dormant safety or domain circuits auditable before deployment.
+
+\paragraph{Reproducibility Statement.}
+The complete source code, deterministic CPU unit test suite ($7/7$ passing), automated table and figure builders, and numerical verification scripts are provided in the supplementary material and open-source release, with exact hardware specifications, runtimes, and random seeds documented in Appendix~\ref{app:hardware}.
+
+\bibliography{references}
+\bibliographystyle{tmlr}
+
+\newpage
+\appendix
+
+\section{Mathematical Proofs}
+\label{app:proofs}
+
+\subsection{Proof of Proposition~\ref{prop:sphere_ceilings} (Symmetric Norm-Sphere Ceilings)}
+\begin{proof}
+\textbf{(1) \texttt{SwiGLU} 2D Subspace Sphere Reduction.} Let $\mathcal{S}_d = \{x \in \R^d : \norm{x}_2 = \sqrt{d}\}$ be the unit-RMS sphere after \texttt{RMSNorm} ($x_j / \sqrt{\frac{1}{d}\sum_k x_k^2}$), and write $\tilde{w}_g = \gamma_l \odot w_{g,i}$, $\tilde{w}_u = \gamma_l \odot w_{u,i}$. Let $P \in \R^{d \times d}$ denote orthogonal projection onto $S = \mathrm{span}(\tilde{w}_g, \tilde{w}_u)$ and decompose any $x \in \mathcal{S}_d$ as $x = x_{\parallel} + x_{\perp}$ with $x_{\parallel} = P x \in S$, $x_{\perp} \in S^{\perp}$, and $\norm{x_{\parallel}}_2^2 + \norm{x_{\perp}}_2^2 = d$. Since $x_{\perp}^\top \tilde{w}_g = x_{\perp}^\top \tilde{w}_u = 0$, the objective $J(x) = \mathrm{SiLU}(x_{\parallel}^\top \tilde{w}_g)(x_{\parallel}^\top \tilde{w}_u)$ depends exclusively on $x_{\parallel}$. Suppose $x^* \in \mathcal{S}_d$ maximizes $J$ with $J(x^*) > 0$ and $r = \norm{x^*_{\parallel}}_2 \in (0, \sqrt{d})$. Writing $t_g = x^{*\top}_{\parallel}\tilde{w}_g$ and $t_u = x^{*\top}_{\parallel}\tilde{w}_u$, positivity $J(x^*) = \mathrm{SiLU}(t_g)\,t_u > 0$ implies $\mathrm{sgn}(t_g) = \mathrm{sgn}(t_u) \neq 0$. If $t_g > 0$ and $t_u > 0$, radial projection $\hat{x} = (\sqrt{d}/r)x^*_{\parallel} \in S \cap \mathcal{S}_d$ scales both inner products by $\alpha = \sqrt{d}/r > 1$, strictly increasing $\mathrm{SiLU}(\alpha t_g)(\alpha t_u) > J(x^*)$. If $t_g < 0$ and $t_u < 0$, antipodal radial projection $-\hat{x} = -(\sqrt{d}/r)x^*_{\parallel} \in S \cap \mathcal{S}_d$ flips both inner products positive ($\alpha\abs{t_g}, \alpha\abs{t_u} > 0$); because $\mathrm{SiLU}(\abs{t}) = \abs{t}\sigma(\abs{t}) > \abs{t}\sigma(-\abs{t}) = \abs{\mathrm{SiLU}(-\abs{t})}$ for every $t \neq 0$ and $\alpha > 1$, we strictly have $J(-\hat{x}) > J(x^*)$, contradicting optimality unless $r = \sqrt{d}$ (and if $J \le 0$ everywhere on $S$ with $\dim S = 1$, completing $(q_1, q_2)$ with any unit $q_2 \in S^\perp$ includes $J(\sqrt{d}q_2) = 0$ on the circle). Letting $(q_1, q_2)$ be an orthonormal basis of $S$ (constructed via Gram-Schmidt, handling collinear $\tilde{w}_u \parallel \tilde{w}_g$ seamlessly), every $x_{\parallel} \in S \cap \mathcal{S}_d$ is parameterized as $x(\theta) = \sqrt{d}(\cos\theta\,q_1 + \sin\theta\,q_2)$, $\theta \in [0, 2\pi)$. Evaluating $N=512$ uniformly spaced angles ($\Delta\theta = 2\pi/512 \approx 0.01227\,\text{rad}$) yields Taylor error near any smooth maximum bounded by $\frac{1}{8}(\Delta\theta)^2 \abs{J''(\theta^*)} \approx 1.88 \times 10^{-5} \abs{J''(\theta^*)}$, matching projected gradient ascent within $<5\times 10^{-4}$ relative error in automated unit tests.
+
+\textbf{(2) \texttt{GELU+LayerNorm} Cauchy-Schwarz Ceiling.} Any post-\texttt{LayerNorm} activation before affine scaling writes as $h = \gamma_l \odot \hat{x} + \beta_l$ where $\mathbf{1}^\top \hat{x} = 0$ and $\norm{\hat{x}}_2 = \sqrt{d}$. Thus the scalar pre-activation equals
+\[
+z(\hat{x}) = b_{\text{in},i} + \beta_l^\top w_{\text{in},i} + \hat{x}^\top (\gamma_l \odot w_{\text{in},i}) = b_{\text{in},i} + \beta_l^\top w_{\text{in},i} + \hat{x}^\top \tilde{w}_{\text{in}}^\perp,
+\]
+since $\hat{x}^\top \mathbf{1} = 0$ projects $\tilde{w}_{\text{in}}$ orthogonally onto $\mathbf{1}^\perp$ as $\tilde{w}_{\text{in}}^\perp = \tilde{w}_{\text{in}} - \frac{1}{d}(\mathbf{1}^\top \tilde{w}_{\text{in}})\mathbf{1}$. By Cauchy-Schwarz, $\abs{\hat{x}^\top \tilde{w}_{\text{in}}^\perp} \le \norm{\hat{x}}_2 \norm{\tilde{w}_{\text{in}}^\perp}_2 = \sqrt{d}\norm{\tilde{w}_{\text{in}}^\perp}_2$, achieved with equality at $\hat{x}_{\pm} = \pm \sqrt{d}\,\tilde{w}_{\text{in}}^\perp / \norm{\tilde{w}_{\text{in}}^\perp}_2 \in \mathbf{1}^\perp \cap \mathcal{S}_d$. Because $\mathrm{GELU}(z)$ attains its supremum over $[z_-, z_+]$ at an endpoint (since $\mathrm{GELU}$ has a single local minimum around $z \approx -0.7518$ and increases monotonically for $z > -0.75$ while rising gently toward $0$ as $z \to -\infty$), $\max_{\hat{x}} \mathrm{GELU}(z(\hat{x})) = \max(\mathrm{GELU}(z_+), \mathrm{GELU}(z_-))$ is exact in closed form.
+\end{proof}
+
+\subsection{Proof of Proposition~\ref{prop:aimer_collapse} (Gaussian \texorpdfstring{$\sqrt{2/\pi}$}{sqrt(2/pi)} Limit of \texorpdfstring{\texttt{AIMER}}{AIMER})}
+\begin{proof}
+Suppose $W_1, \dots, W_N \stackrel{\text{i.i.d.}}{\sim} \mathcal{N}(0, \sigma^2)$ with $\sigma > 0$. By the Strong Law of Large Numbers, $\frac{1}{N}\sum_{j=1}^N \abs{W_j} \xrightarrow{\text{a.s.}} \E[\abs{W_1}]$ and $\frac{1}{N}\sum_{j=1}^N W_j^2 \xrightarrow{\text{a.s.}} \E[W_1^2] = \sigma^2$. Integrating the half-normal density gives
+\[
+\E[\abs{W_1}] = 2 \int_0^\infty \frac{x}{\sqrt{2\pi\sigma^2}} e^{-x^2/(2\sigma^2)}\,dx = \sigma \sqrt{\frac{2}{\pi}}.
+\]
+By the Continuous Mapping Theorem, $\mathrm{AIMER}(W) = \frac{\frac{1}{N}\sum \abs{W_j}}{\sqrt{\frac{1}{N}\sum W_j^2}} \xrightarrow{\text{a.s.}} \frac{\sigma\sqrt{2/\pi}}{\sigma} = \sqrt{2/\pi} \approx 0.79788456$, completely canceling $\sigma$.
+\end{proof}
+
+\subsection{Scale Invariance of Two-Pass Centered \texorpdfstring{\texttt{FP64}}{FP64} Kurtosis}
+\begin{proposition}[Scale-Invariant Two-Pass Centered Kurtosis]
+\label{prop:fp64_scale}
+For any vector $u \neq 0$ with logit projection $\ell = W_U u$ and any positive scalar $c > 0$, factoring out $\norm{u}_2$ via $\hat{u} = u/\norm{u}_2$ yields $\ell(cu) = c\,\ell(u)$ and $\mu(cu) = \bar{w}_U^\top (cu) = c\,\bar{w}_U^\top u$, so the centered moments over $\hat{\ell} = W_U \hat{u}$ obey $\kappa(\ell(cu)) = \kappa(\hat{\ell})$ identically up to machine epsilon ($\approx 10^{-8}$ under \texttt{FP32} chunked matmul, $<10^{-9}$ in pure \texttt{FP64}), while guarding zero variance strictly at $m_2 \le 10^{-24}$.
+\end{proposition}
+\begin{proof}
+Since $W_U(cu) - \mu(cu)\mathbf{1} = c\norm{u}_2 (\hat{\ell} - \hat{\mu}\mathbf{1})$, scaling factors $(c\norm{u}_2)^4$ in $m_4$ and $((c\norm{u}_2)^2)^2$ in $m_2^2$ cancel algebraically. Pre-normalizing $\hat{u}$ prior to matrix multiplication avoids float underflow/overflow across extreme scales ($c \in [10^{-6}, 10^6]$), while evaluating centered powers in \texttt{FP64} prevents the $\frac{1}{V}\sum \ell_v^4 - \mu^4$ catastrophic cancellation common in single-pass \texttt{FP32} implementations.
+\end{proof}
+
+\section{Extended Sink, Safe-Room, Specialist, and \texorpdfstring{\texttt{AND}}{AND}-Gate Tables}
+\label{app:extended}
+
+Tables~\ref{tab:app_sinks}--\ref{tab:app_and_gates} report the complete top isolated structural-sink channels, Top-16 \texttt{OLMoE} Safe Grafting Rooms, sanitized Top-8 \texttt{OLMoE} Layer-1 specialists, and multi-token \texttt{AND}-gate neurons. Across layers, live structural-sink channels concentrate strictly in early and terminal layers: \texttt{Qwen2.5-1.5B} hosts $54$ sinks across Layers $1$--$5$ ($26, 8, 3, 1, 1$) and $26$--$27$ ($7, 8$); \texttt{SmolLM2-1.7B} hosts $13$ sinks across Layers $1, 7, 22, 23$ ($3, 7, 2, 1$); \texttt{Pythia-1B} hosts $1$ sink in Layer~$3$; and \texttt{OLMoE-1B-7B-0924} contains $0$ sinks across all $1,024$ experts.
+
+\wemgTableAppSinks
+
+\wemgTableAppOlmoeRooms
+
+\wemgTableAppOlmoeSpecs
+
+\wemgTableAppAndGates
+
+\clearpage
+\section{Hardware, Evaluation Protocol, and Reproducibility Manifest}
+\label{app:hardware}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=3pt,topsep=2pt]
+    \item \textbf{Hardware \& Runtime Profile:} All experiments were executed in PyTorch (\texttt{FP16}/\texttt{BF16} weights with \texttt{FP32}/\texttt{FP64} diagnostic accumulators) on a single NVIDIA Tesla T4 ($16\text{\,GB}$ VRAM) GPU for \texttt{Qwen2.5-1.5B} ($376.85\text{\,s}$ total wall time), \texttt{SmolLM2-1.7B} ($278.73\text{\,s}$), and \texttt{Pythia-1B} ($132.04\text{\,s}$), and a single NVIDIA L4 ($24\text{\,GB}$ VRAM) GPU for \texttt{OLMoE-1B-7B-0924} ($334.31\text{\,s}$ total wall time; $8.44\text{\,s}$ Phase~1 atlas scan).
+    \item \textbf{Contiguous Evaluation Protocol:} Phases~3b and 3c evaluate contiguous non-overlapping sequences from \texttt{Salesforce/wikitext} (\texttt{wikitext-2-raw-v1} test split): $32$ sequences of length $512$ yielding $32 \times 511 = 16,352$ next-token cross-entropy targets per evaluation point. Random controls average $3$ fixed seeds ($\pm 1\sigma$).
+    \item \textbf{Deterministic CPU Unit Test Suite ($7/7$ Passing):} The mathematical verification suite validates (1) centered \texttt{FP64} kurtosis moments, (2) scale invariance and $V=152\text{k}$ consistency, (3) \texttt{SwiGLU} 2D-subspace sphere ceiling vs.\ projected gradient ascent ($<5\times 10^{-4}$ rel.\ error), and (4) \texttt{LayerNorm} Cauchy-Schwarz ceiling vs.\ PGD; the numerical hardening suite validates (5) zero-centered $(1+w)$ \texttt{RMSNorm} sign-flip protection, (6) static and live structural-sink isolation, and (7) multi-token \texttt{PEZ} position-matched parity.
+\end{itemize}
+
+\end{document}

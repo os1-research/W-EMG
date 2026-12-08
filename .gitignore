@@ -1,0 +1,48 @@
+# Python / Test / Packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
+
+# Model Checkpoints & Caches
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.ckpt
+.hf_cache/
+
+# LaTeX Build Artifacts
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.blg
+paper/*.bbl
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz
+paper/*.toc
+
+# Non-Public / Double-Blind / Internal Automation Artifacts
+AGENTS.md
+run_on_colab.py
+src/colab_mcp_client.py
+results/wemg_v2_summary.json
+paper/v2/
+paper/v3/
+paper/main_tmlr_blind.pdf
+paper/main_arxiv.pdf
+paper/main.pdf
+paper/wemg_arxiv_submission.tar.gz
+*DIRECTIVE*.md
+*AUDIT*.md
+*SPEC*.md
+.mcp*

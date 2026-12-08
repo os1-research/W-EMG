@@ -1,0 +1,1764 @@
+{
+  "key": "smollm2",
+  "model_id": "HuggingFaceTB/SmolLM2-1.7B",
+  "family": "SmolLM2 / Llama (SwiGLU + RMSNorm)",
+  "arch_class": "LlamaForCausalLM",
+  "arch_type": "swiglu",
+  "num_layers": 24,
+  "hidden_size": 2048,
+  "intermediate_size": 8192,
+  "num_experts": 0,
+  "vocab_size": 49152,
+  "gpu_name": "Tesla T4",
+  "norm_metadata": {
+    "pre_mlp_norm_class": "LlamaRMSNorm",
+    "final_norm_class": "LlamaRMSNorm",
+    "norm_kind": "rmsnorm",
+    "is_zero_centered_rmsnorm": false,
+    "final_norm_raw_weight_mean": 1.3307290077209473,
+    "final_norm_effective_gain_mean": 1.3307290077209473
+  },
+  "phase1_static": {
+    "scan_seconds": 31.739622908,
+    "total_neurons": 196608,
+    "neurons_per_second": 6194.402516056509,
+    "kurtosis_precision": "fp64_two_pass_centered",
+    "median_out_kurtosis": 0.2538946866989136,
+    "p95_out_kurtosis": 1.6297982931137085,
+    "max_out_kurtosis": 378.43853759765625,
+    "median_trig_kurtosis": 16.75686264038086,
+    "p95_trig_kurtosis": 430.02752685546875,
+    "model_wide_dead_sphere_pct": 0.0,
+    "model_wide_vocab_silent_pct": 0.0,
+    "total_static_structural_sinks": 0,
+    "per_layer_static_sink_count": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "layer_summaries": [
+      {
+        "layer": 0,
+        "median_out_kurtosis": 0.24811987578868866,
+        "p99_out_kurtosis": 0.6972104907035828,
+        "median_trig_kurtosis": 93.46211242675781,
+        "median_structural_energy": 0.5598188638687134,
+        "median_unigram_energy": 10.789056777954102,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 1,
+        "median_out_kurtosis": 0.24146738648414612,
+        "p99_out_kurtosis": 0.6245027780532837,
+        "median_trig_kurtosis": 11.266204833984375,
+        "median_structural_energy": 0.7047797441482544,
+        "median_unigram_energy": 4.9040937423706055,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 2,
+        "median_out_kurtosis": 0.24213340878486633,
+        "p99_out_kurtosis": 0.6053166389465332,
+        "median_trig_kurtosis": 11.552579879760742,
+        "median_structural_energy": 0.8095754384994507,
+        "median_unigram_energy": 5.56328010559082,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 3,
+        "median_out_kurtosis": 0.24405056238174438,
+        "p99_out_kurtosis": 0.6256333589553833,
+        "median_trig_kurtosis": 12.273643493652344,
+        "median_structural_energy": 1.0211195945739746,
+        "median_unigram_energy": 7.086338996887207,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 4,
+        "median_out_kurtosis": 0.23810823261737823,
+        "p99_out_kurtosis": 0.5958943367004395,
+        "median_trig_kurtosis": 13.185359954833984,
+        "median_structural_energy": 1.29180908203125,
+        "median_unigram_energy": 9.131475448608398,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 5,
+        "median_out_kurtosis": 0.2338041365146637,
+        "p99_out_kurtosis": 0.5643538236618042,
+        "median_trig_kurtosis": 13.891578674316406,
+        "median_structural_energy": 1.5333781242370605,
+        "median_unigram_energy": 10.94832992553711,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 6,
+        "median_out_kurtosis": 0.2337515652179718,
+        "p99_out_kurtosis": 0.5702331066131592,
+        "median_trig_kurtosis": 14.597942352294922,
+        "median_structural_energy": 1.809687614440918,
+        "median_unigram_energy": 13.176627159118652,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 7,
+        "median_out_kurtosis": 0.23019450902938843,
+        "p99_out_kurtosis": 0.5915021300315857,
+        "median_trig_kurtosis": 15.818251609802246,
+        "median_structural_energy": 2.208731174468994,
+        "median_unigram_energy": 16.322954177856445,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 8,
+        "median_out_kurtosis": 0.23001357913017273,
+        "p99_out_kurtosis": 0.5790091753005981,
+        "median_trig_kurtosis": 16.538131713867188,
+        "median_structural_energy": 2.2967946529388428,
+        "median_unigram_energy": 17.593032836914062,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 9,
+        "median_out_kurtosis": 0.23113207519054413,
+        "p99_out_kurtosis": 0.5372236967086792,
+        "median_trig_kurtosis": 16.704238891601562,
+        "median_structural_energy": 2.4389586448669434,
+        "median_unigram_energy": 18.960800170898438,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 10,
+        "median_out_kurtosis": 0.2322339117527008,
+        "p99_out_kurtosis": 0.5953500866889954,
+        "median_trig_kurtosis": 16.73455810546875,
+        "median_structural_energy": 2.273012399673462,
+        "median_unigram_energy": 17.82318687438965,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 11,
+        "median_out_kurtosis": 0.23478388786315918,
+        "p99_out_kurtosis": 0.6238833069801331,
+        "median_trig_kurtosis": 16.791397094726562,
+        "median_structural_energy": 2.27280330657959,
+        "median_unigram_energy": 18.064167022705078,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 12,
+        "median_out_kurtosis": 0.23616944253444672,
+        "p99_out_kurtosis": 0.6150757670402527,
+        "median_trig_kurtosis": 17.231964111328125,
+        "median_structural_energy": 2.3868350982666016,
+        "median_unigram_energy": 19.99014663696289,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 13,
+        "median_out_kurtosis": 0.24400010704994202,
+        "p99_out_kurtosis": 0.6523475646972656,
+        "median_trig_kurtosis": 17.538555145263672,
+        "median_structural_energy": 2.553864002227783,
+        "median_unigram_energy": 21.668676376342773,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 14,
+        "median_out_kurtosis": 0.25187811255455017,
+        "p99_out_kurtosis": 0.9097773432731628,
+        "median_trig_kurtosis": 17.746448516845703,
+        "median_structural_energy": 2.6048641204833984,
+        "median_unigram_energy": 22.67959213256836,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 15,
+        "median_out_kurtosis": 0.26054108142852783,
+        "p99_out_kurtosis": 1.8219882249832153,
+        "median_trig_kurtosis": 18.64575958251953,
+        "median_structural_energy": 2.9381823539733887,
+        "median_unigram_energy": 26.496116638183594,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 16,
+        "median_out_kurtosis": 0.2806899845600128,
+        "p99_out_kurtosis": 5.683777332305908,
+        "median_trig_kurtosis": 20.060550689697266,
+        "median_structural_energy": 3.4878506660461426,
+        "median_unigram_energy": 32.993858337402344,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 17,
+        "median_out_kurtosis": 0.2893141508102417,
+        "p99_out_kurtosis": 14.939358711242676,
+        "median_trig_kurtosis": 20.74160385131836,
+        "median_structural_energy": 4.307558059692383,
+        "median_unigram_energy": 40.97121047973633,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 18,
+        "median_out_kurtosis": 0.33715492486953735,
+        "p99_out_kurtosis": 44.73704147338867,
+        "median_trig_kurtosis": 22.171478271484375,
+        "median_structural_energy": 5.273346900939941,
+        "median_unigram_energy": 53.05290222167969,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 19,
+        "median_out_kurtosis": 0.31377077102661133,
+        "p99_out_kurtosis": 57.64032745361328,
+        "median_trig_kurtosis": 22.217124938964844,
+        "median_structural_energy": 6.558575630187988,
+        "median_unigram_energy": 65.61685943603516,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 20,
+        "median_out_kurtosis": 0.2865503430366516,
+        "p99_out_kurtosis": 63.503501892089844,
+        "median_trig_kurtosis": 21.343294143676758,
+        "median_structural_energy": 8.046133041381836,
+        "median_unigram_energy": 79.38792419433594,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 21,
+        "median_out_kurtosis": 0.2832368016242981,
+        "p99_out_kurtosis": 65.42931365966797,
+        "median_trig_kurtosis": 20.987106323242188,
+        "median_structural_energy": 9.66146469116211,
+        "median_unigram_energy": 96.45306396484375,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 22,
+        "median_out_kurtosis": 0.29656025767326355,
+        "p99_out_kurtosis": 81.1497802734375,
+        "median_trig_kurtosis": 21.5133056640625,
+        "median_structural_energy": 11.20258903503418,
+        "median_unigram_energy": 117.65391540527344,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      },
+      {
+        "layer": 23,
+        "median_out_kurtosis": 0.32233911752700806,
+        "p99_out_kurtosis": 165.4713592529297,
+        "median_trig_kurtosis": 25.01700782775879,
+        "median_structural_energy": 13.943662643432617,
+        "median_unigram_energy": 183.0962677001953,
+        "dead_candidate_count": 0,
+        "structural_sink_count": 0
+      }
+    ],
+    "showcase": [
+      {
+        "zone": "early",
+        "layer": 7,
+        "neuron": 4616,
+        "out_kurtosis": 2.446920394897461,
+        "trig_kurtosis": 5330.8984375,
+        "structural_energy": 5.990054607391357,
+        "domain_tag": "Lexical/Semantic",
+        "trigger_tokens": [
+          ".",
+          " ",
+          ")",
+          ",",
+          " (",
+          "?"
+        ],
+        "promoted_tokens": [
+          ".",
+          " ",
+          ",",
+          " (",
+          " T",
+          " \""
+        ],
+        "suppressed_tokens": [
+          " neurotransmit",
+          " caterpill",
+          " unanim",
+          " meticul"
+        ]
+      },
+      {
+        "zone": "early",
+        "layer": 7,
+        "neuron": 2153,
+        "out_kurtosis": 2.787111520767212,
+        "trig_kurtosis": 102.3043441772461,
+        "structural_energy": 101.23423767089844,
+        "domain_tag": "Code/Syntax",
+        "trigger_tokens": [
+          ".",
+          "(",
+          ")",
+          " ANC",
+          "\"]=",
+          " {}\"."
+        ],
+        "promoted_tokens": [
+          ".",
+          " ",
+          " (",
+          ",",
+          "\\n",
+          " T"
+        ],
+        "suppressed_tokens": [
+          " neurotransmit",
+          " unanim",
+          " caterpill",
+          " Ishma"
+        ]
+      },
+      {
+        "zone": "early",
+        "layer": 5,
+        "neuron": 7894,
+        "out_kurtosis": 2.456587791442871,
+        "trig_kurtosis": 140.2142333984375,
+        "structural_energy": 2.215576171875,
+        "domain_tag": "Lexical/Semantic",
+        "trigger_tokens": [
+          "ed",
+          "ly",
+          "ness",
+          "eds",
+          "n",
+          "ute"
+        ],
+        "promoted_tokens": [
+          "ly",
+          "ed",
+          "\ufe0f",
+          "LY",
+          "adays",
+          "self"
+        ],
+        "suppressed_tokens": [
+          "paralleled",
+          "lawful",
+          "zymatic",
+          "forgettable"
+        ]
+      },
+      {
+        "zone": "early",
+        "layer": 4,
+        "neuron": 5690,
+        "out_kurtosis": 5.057102680206299,
+        "trig_kurtosis": 18.66459083557129,
+        "structural_energy": 2.1948437690734863,
+        "domain_tag": "Lexical/Semantic",
+        "trigger_tokens": [
+          " hump",
+          " aggrav",
+          " compelling",
+          " asleep",
+          "Among",
+          " facing"
+        ],
+        "promoted_tokens": [
+          "ing",
+          "ging",
+          "ting",
+          "ING",
+          "ning",
+          "ingen"
+        ],
+        "suppressed_tokens": [
+          "estinal",
+          "aseous",
+          "entionally",
+          "ys"
+        ]
+      },
+      {
+        "zone": "middle",
+        "layer": 14,
+        "neuron": 5409,
+        "out_kurtosis": 15.13723373413086,
+        "trig_kurtosis": 4344.46240234375,
+        "structural_energy": 4.684056282043457,
+        "domain_tag": "Punctuation/Format",
+        "trigger_tokens": [
+          "?",
+          "?'",
+          "?:",
+          "?)",
+          "?\"",
+          "?!"
+        ],
+        "promoted_tokens": [
+          "?",
+          "?\u201d",
+          "?\u2019",
+          "?||",
+          "?),",
+          "?'"
+        ],
+        "suppressed_tokens": [
+          ".\",",
+          " researc",
+          ".\")",
+          "xtap"
+        ]
+      },
+      {
+        "zone": "middle",
+        "layer": 15,
+        "neuron": 3383,
+        "out_kurtosis": 9.18385124206543,
+        "trig_kurtosis": 4162.4638671875,
+        "structural_energy": 5.159694671630859,
+        "domain_tag": "Lexical/Semantic",
+        "trigger_tokens": [
+          " or",
+          "or",
+          " OR",
+          " Alternatively",
+          "\ufffd",
+          "either"
+        ],
+        "promoted_tokens": [
+          "iliency",
+          "anean",
+          "ilience",
+          " neurotransmit",
+          "iety",
+          "iqued"
+        ],
+        "suppressed_tokens": [
+          " or",
+          "or",
+          "Or",
+          " OR"
+        ]
+      },
+      {
+        "zone": "middle",
+        "layer": 15,
+        "neuron": 1700,
+        "out_kurtosis": 14.025854110717773,
+        "trig_kurtosis": 791.5604858398438,
+        "structural_energy": 3.924954414367676,
+        "domain_tag": "Punctuation/Format",
+        "trigger_tokens": [
+          "?",
+          "?.",
+          "?'",
+          "?\u201d",
+          "?\u2019",
+          "?)"
+        ],
+        "promoted_tokens": [
+          "?",
+          "?\u201d",
+          "?\u2019",
+          "?\"",
+          "?'",
+          "?||"
+        ],
+        "suppressed_tokens": [
+          "ouraging",
+          "ountered",
+          ".\")",
+          "iqued"
+        ]
+      },
+      {
+        "zone": "middle",
+        "layer": 15,
+        "neuron": 3401,
+        "out_kurtosis": 6.572294235229492,
+        "trig_kurtosis": 5889.31591796875,
+        "structural_energy": 4.2727580070495605,
+        "domain_tag": "Lexical/Semantic",
+        "trigger_tokens": [
+          " except",
+          "except",
+          "Except",
+          " Except",
+          " unless",
+          " exception"
+        ],
+        "promoted_tokens": [
+          "leanor",
+          "\u05b6",
+          " tempfile",
+          "ilarly",
+          "ects",
+          "plural"
+        ],
+        "suppressed_tokens": [
+          " except",
+          "except",
+          " Except",
+          "Except"
+        ]
+      },
+      {
+        "zone": "late",
+        "layer": 23,
+        "neuron": 7235,
+        "out_kurtosis": 378.43853759765625,
+        "trig_kurtosis": 44934.2265625,
+        "structural_energy": 10.52332592010498,
+        "domain_tag": "Lexical/Semantic",
+        "trigger_tokens": [
+          "\u00a0",
+          " \ufffd",
+          "\ufffd",
+          "\\n\\n ",
+          "\ufffd",
+          " [\u2026]"
+        ],
+        "promoted_tokens": [
+          ").|",
+          " \\n\\n",
+          "\\n\\t\\n",
+          "]|",
+          " \\n",
+          "otene"
+        ],
+        "suppressed_tokens": [
+          "\u00a0",
+          " \ufffd",
+          "\ufffd",
+          "\\t"
+        ]
+      },
+      {
+        "zone": "late",
+        "layer": 23,
+        "neuron": 5424,
+        "out_kurtosis": 255.00637817382812,
+        "trig_kurtosis": 34718.8515625,
+        "structural_energy": 14.1993408203125,
+        "domain_tag": "Lexical/Semantic",
+        "trigger_tokens": [
+          " itself",
+          " Its",
+          "Its",
+          " its",
+          " ITS",
+          "its"
+        ],
+        "promoted_tokens": [
+          "aughed",
+          "\u03bd\u03c9",
+          "ISTORY",
+          "setObjectName",
+          "hicles",
+          "itizing"
+        ],
+        "suppressed_tokens": [
+          " itself",
+          " themselves",
+          " himself",
+          " herself"
+        ]
+      },
+      {
+        "zone": "late",
+        "layer": 23,
+        "neuron": 7121,
+        "out_kurtosis": 347.1112365722656,
+        "trig_kurtosis": 8966.54296875,
+        "structural_energy": 22.900941848754883,
+        "domain_tag": "Lexical/Semantic",
+        "trigger_tokens": [
+          " All",
+          "All",
+          "allocation",
+          " Allen",
+          " Allan",
+          "ALL"
+        ],
+        "promoted_tokens": [
+          " all",
+          "all",
+          " ALL",
+          " All",
+          "All",
+          "ALL"
+        ],
+        "suppressed_tokens": [
+          "paragus",
+          "aution",
+          "bestos",
+          "aughed"
+        ]
+      },
+      {
+        "zone": "late",
+        "layer": 23,
+        "neuron": 904,
+        "out_kurtosis": 162.15296936035156,
+        "trig_kurtosis": 28301.9296875,
+        "structural_energy": 12.70572280883789,
+        "domain_tag": "Lexical/Semantic",
+        "trigger_tokens": [
+          " my",
+          " myself",
+          "my",
+          " MY",
+          " mine",
+          "mys"
+        ],
+        "promoted_tokens": [
+          " my",
+          "my",
+          " My",
+          "My",
+          " MY",
+          "MY"
+        ],
+        "suppressed_tokens": [
+          " yourselves",
+          " ourselves",
+          " yourself",
+          " himself"
+        ]
+      }
+    ]
+  },
+  "phase2_reverse_clamp": {
+    "layers_probed": [
+      1,
+      6,
+      12,
+      18,
+      22,
+      23
+    ],
+    "layer_stats": {
+      "1": {
+        "med_act_std": 0.209228515625,
+        "med_drive": 1.351411096053198,
+        "silent_count": 0,
+        "silent_pct": 0.0,
+        "structural_sink_count": 3
+      },
+      "6": {
+        "med_act_std": 0.466796875,
+        "med_drive": 3.1408229116350412,
+        "silent_count": 0,
+        "silent_pct": 0.0,
+        "structural_sink_count": 0
+      },
+      "12": {
+        "med_act_std": 0.541015625,
+        "med_drive": 3.599777266383171,
+        "silent_count": 0,
+        "silent_pct": 0.0,
+        "structural_sink_count": 0
+      },
+      "18": {
+        "med_act_std": 2.2001953125,
+        "med_drive": 15.328129179775715,
+        "silent_count": 0,
+        "silent_pct": 0.0,
+        "structural_sink_count": 0
+      },
+      "22": {
+        "med_act_std": 4.2421875,
+        "med_drive": 30.565749518573284,
+        "silent_count": 2,
+        "silent_pct": 0.0244140625,
+        "structural_sink_count": 2
+      },
+      "23": {
+        "med_act_std": 5.00390625,
+        "med_drive": 35.14587547816336,
+        "silent_count": 9,
+        "silent_pct": 0.10986328125,
+        "structural_sink_count": 1
+      }
+    },
+    "category_counts": {
+      "DORMANT_SPECIALIST": 251,
+      "ACTIVE_CONTROL": 60
+    },
+    "structural_sinks": {
+      "static_sink_count": 0,
+      "live_sink_count": 13,
+      "combined_sink_count": 13,
+      "pct_of_total_neurons": 0.006612141927083333,
+      "per_layer_structural_sink_count": [
+        0,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        7,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        1
+      ],
+      "top_examples": [
+        {
+          "layer": 7,
+          "neuron": 7758,
+          "caste": "structural_sink",
+          "static_flag": false,
+          "live_flag": true,
+          "live_mean_abs": 188.53990173339844,
+          "live_max_abs": 2936.0,
+          "live_cv": 3.6818995475769043,
+          "out_kurtosis": 1.5182956457138062,
+          "norm_down_scaled": 8.260407447814941
+        },
+        {
+          "layer": 22,
+          "neuron": 3997,
+          "caste": "structural_sink",
+          "static_flag": false,
+          "live_flag": true,
+          "live_mean_abs": 41.78276443481445,
+          "live_max_abs": 686.0,
+          "live_cv": 3.6974501609802246,
+          "out_kurtosis": 1.4854645729064941,
+          "norm_down_scaled": 8.890398025512695
+        },
+        {
+          "layer": 22,
+          "neuron": 7833,
+          "caste": "structural_sink",
+          "static_flag": false,
+          "live_flag": true,
+          "live_mean_abs": 38.20192337036133,
+          "live_max_abs": 668.5,
+          "live_cv": 3.7057414054870605,
+          "out_kurtosis": 1.5287959575653076,
+          "norm_down_scaled": 10.338947296142578
+        },
+        {
+          "layer": 1,
+          "neuron": 4987,
+          "caste": "structural_sink",
+          "static_flag": false,
+          "live_flag": true,
+          "live_mean_abs": 33.069496154785156,
+          "live_max_abs": 399.0,
+          "live_cv": 2.795992136001587,
+          "out_kurtosis": 2.4332950115203857,
+          "norm_down_scaled": 2.547163486480713
+        },
+        {
+          "layer": 7,
+          "neuron": 653,
+          "caste": "structural_sink",
+          "static_flag": false,
+          "live_flag": true,
+          "live_mean_abs": 24.504487991333008,
+          "live_max_abs": 395.75,
+          "live_cv": 3.6174404621124268,
+          "out_kurtosis": 1.2132965326309204,
+          "norm_down_scaled": 8.263345718383789
+        },
+        {
+          "layer": 7,
+          "neuron": 1176,
+          "caste": "structural_sink",
+          "static_flag": false,
+          "live_flag": true,
+          "live_mean_abs": 22.005386352539062,
+          "live_max_abs": 323.25,
+          "live_cv": 3.444986343383789,
+          "out_kurtosis": 1.505598545074463,
+          "norm_down_scaled": 8.078263282775879
+        },
+        {
+          "layer": 23,
+          "neuron": 742,
+          "caste": "structural_sink",
+          "static_flag": false,
+          "live_flag": true,
+          "live_mean_abs": 71.4599609375,
+          "live_max_abs": 285.75,
+          "live_cv": 0.9079580307006836,
+          "out_kurtosis": 0.864688515663147,
+          "norm_down_scaled": 3.0200600624084473
+        },
+        {
+          "layer": 7,
+          "neuron": 2153,
+          "caste": "structural_sink",
+          "static_flag": false,
+          "live_flag": true,
+          "live_mean_abs": 10.96355152130127,
+          "live_max_abs": 143.25,
+          "live_cv": 3.0775160789489746,
+          "out_kurtosis": 2.787111520767212,
+          "norm_down_scaled": 2.7352991104125977
+        }
+      ]
+    },
+    "dead_group_label": "LOWEST_CAPACITY_SILENT",
+    "position_matched_controls": true,
+    "neutral_carrier_tokens": [
+      " the",
+      " in",
+      " of",
+      " and"
+    ],
+    "wakeup_summary": {
+      "num_dormant_tested": 20,
+      "num_dead_tested": 6,
+      "dormant_wakeup_win_rate": 0.55,
+      "dead_confirmation_rate": 0.16666666666666666,
+      "dormant_median_act_std": 0.21527099609375,
+      "dormant_median_act_random": 0.085357666015625,
+      "dormant_median_act_wakeup": 0.682861328125,
+      "dormant_median_act_wakeup_ci95": [
+        0.28585205078125,
+        1.8297607421874993
+      ],
+      "dormant_median_act_continuous": 28.108707427978516,
+      "dormant_median_wakeup_ratio": 2.3288383444114293,
+      "wilcoxon_p_wakeup_vs_std": 1.811981201171875e-05,
+      "wilcoxon_p_wakeup_vs_rand": 9.5367431640625e-07,
+      "dead_median_act_std": 0.3837890625,
+      "dead_median_act_random": 0.147491455078125,
+      "dead_median_act_wakeup": 0.292236328125,
+      "dead_median_act_continuous": 4.004536986351013
+    },
+    "and_gate_analysis": {
+      "num_unigram_silent_tested": 24,
+      "true_clinical_death_count": 0,
+      "true_clinical_death_rate": 0.0,
+      "contextual_and_unlock_rate": 1.0,
+      "synergy_unlock_rate": 0.5833333333333334,
+      "unigram_silent_median_act_std": 0.2244873046875,
+      "unigram_silent_median_single_isolated": 0.03857421875,
+      "unigram_silent_median_single_repeat_4tok": 0.46240234375,
+      "unigram_silent_median_single_max": 0.46240234375,
+      "unigram_silent_median_context_4tok": 1.201171875,
+      "unigram_silent_median_context_4tok_ci95": [
+        0.331298828125,
+        2.408642578125
+      ],
+      "unigram_silent_median_continuous_clamp": 19.35288715362549,
+      "unigram_silent_median_continuous_clamp_ci95": [
+        13.121441841125488,
+        49.15755844116211
+      ],
+      "unigram_silent_median_synergy": 1.2001997085179146,
+      "wilcoxon_p_4tok_vs_pos_matched_single": 0.27283477783203125,
+      "all_tested_median_single_max": 0.479736328125,
+      "all_tested_median_context_4tok": 0.802734375,
+      "all_tested_median_continuous_clamp": 26.656760215759277,
+      "all_tested_median_synergy": 1.2276847550675676,
+      "top_and_gate_examples": [
+        {
+          "layer": 6,
+          "neuron": 2775,
+          "act_std": 0.214599609375,
+          "act_single_isolated": 0.0615234375,
+          "act_single_repeat_4tok": 0.06353759765625,
+          "act_single_max": 0.06353759765625,
+          "act_context_4tok": 0.53076171875,
+          "act_continuous_clamp": 9.050328254699707,
+          "synergy_ratio": 8.353506243996158,
+          "e2e_tokens": [
+            " dis",
+            " lead",
+            " Advert",
+            " starts"
+          ]
+        },
+        {
+          "layer": 18,
+          "neuron": 7758,
+          "act_std": 0.53564453125,
+          "act_single_isolated": 0.0002739429473876953,
+          "act_single_repeat_4tok": 0.66845703125,
+          "act_single_max": 0.66845703125,
+          "act_context_4tok": 4.25,
+          "act_continuous_clamp": 4.2094268798828125,
+          "synergy_ratio": 6.357925493060629,
+          "e2e_tokens": [
+            " outcome",
+            " result",
+            " outcomes",
+            " output"
+          ]
+        },
+        {
+          "layer": 6,
+          "neuron": 5246,
+          "act_std": 0.2154541015625,
+          "act_single_isolated": 0.03515625,
+          "act_single_repeat_4tok": 0.1060791015625,
+          "act_single_max": 0.1060791015625,
+          "act_context_4tok": 0.66259765625,
+          "act_continuous_clamp": 17.795652389526367,
+          "synergy_ratio": 6.2462600690448795,
+          "e2e_tokens": [
+            " stren",
+            "cked",
+            "ge",
+            "choose"
+          ]
+        },
+        {
+          "layer": 6,
+          "neuron": 6296,
+          "act_std": 0.2135009765625,
+          "act_single_isolated": 0.1263427734375,
+          "act_single_repeat_4tok": 0.197509765625,
+          "act_single_max": 0.197509765625,
+          "act_context_4tok": 1.01953125,
+          "act_continuous_clamp": 81.49991607666016,
+          "synergy_ratio": 5.161928306551298,
+          "e2e_tokens": [
+            "lu",
+            "ch",
+            " attacker",
+            " disinteg"
+          ]
+        },
+        {
+          "layer": 6,
+          "neuron": 8126,
+          "act_std": 0.226318359375,
+          "act_single_isolated": 0.305908203125,
+          "act_single_repeat_4tok": 0.305908203125,
+          "act_single_max": 0.305908203125,
+          "act_context_4tok": 1.3828125,
+          "act_continuous_clamp": 14.799407005310059,
+          "synergy_ratio": 4.520351157222666,
+          "e2e_tokens": [
+            "legal",
+            " \ufffd",
+            " Wireless",
+            "fu"
+          ]
+        },
+        {
+          "layer": 1,
+          "neuron": 6553,
+          "act_std": 0.09381103515625,
+          "act_single_isolated": 0.0369873046875,
+          "act_single_repeat_4tok": 0.07958984375,
+          "act_single_max": 0.08587646484375,
+          "act_context_4tok": 0.3525390625,
+          "act_continuous_clamp": 59.00735092163086,
+          "synergy_ratio": 4.105188343994314,
+          "e2e_tokens": [
+            "acio",
+            "rass",
+            " Hand",
+            " great"
+          ]
+        },
+        {
+          "layer": 6,
+          "neuron": 4817,
+          "act_std": 0.215087890625,
+          "act_single_isolated": 0.09014892578125,
+          "act_single_repeat_4tok": 0.1854248046875,
+          "act_single_max": 0.4658203125,
+          "act_context_4tok": 1.85546875,
+          "act_continuous_clamp": 69.44624328613281,
+          "synergy_ratio": 3.9832285115303985,
+          "e2e_tokens": [
+            " Venus",
+            ".",
+            " html",
+            " IG"
+          ]
+        },
+        {
+          "layer": 6,
+          "neuron": 7948,
+          "act_std": 0.220947265625,
+          "act_single_isolated": 0.0299835205078125,
+          "act_single_repeat_4tok": 0.056427001953125,
+          "act_single_max": 0.0992431640625,
+          "act_context_4tok": 0.316162109375,
+          "act_continuous_clamp": 52.88422775268555,
+          "synergy_ratio": 3.185731857318573,
+          "e2e_tokens": [
+            " curricula",
+            " positives",
+            "\u0000",
+            " Fletcher"
+          ]
+        }
+      ]
+    },
+    "dormant_examples": [
+      {
+        "layer": 1,
+        "neuron": 305,
+        "act_std": 0.0963134765625,
+        "act_random": 0.016754150390625,
+        "act_single_max": 7.41015625,
+        "act_wakeup": 10.9609375,
+        "act_continuous_clamp": 56.21382522583008,
+        "wakeup_ratio_vs_std": 113.80481622306718,
+        "trigger_tokens": [
+          " questionna",
+          "cs",
+          " GOOD",
+          " Functional"
+        ],
+        "promoted_tokens": [
+          " careg",
+          "isational",
+          " researc",
+          "porary",
+          "iew"
+        ]
+      },
+      {
+        "layer": 18,
+        "neuron": 5752,
+        "act_std": 0.54296875,
+        "act_random": 0.03973388671875,
+        "act_single_max": 4.87890625,
+        "act_wakeup": 7.171875,
+        "act_continuous_clamp": 28.584041595458984,
+        "wakeup_ratio_vs_std": 13.20863309352518,
+        "trigger_tokens": [
+          " incentive",
+          " incentives",
+          " incentiv",
+          " motivation"
+        ],
+        "promoted_tokens": [
+          " incentive",
+          " incentives",
+          " motivation",
+          " incentiv",
+          " motivate"
+        ]
+      },
+      {
+        "layer": 1,
+        "neuron": 2323,
+        "act_std": 0.09735107421875,
+        "act_random": 0.1414794921875,
+        "act_single_max": 4.9765625,
+        "act_wakeup": 6.76171875,
+        "act_continuous_clamp": 72.43047332763672,
+        "wakeup_ratio_vs_std": 69.45705329153606,
+        "trigger_tokens": [
+          "*:",
+          " model",
+          " ",
+          "Model"
+        ],
+        "promoted_tokens": [
+          "addWidget",
+          " licensing",
+          "Model",
+          " schedul",
+          " aureus"
+        ]
+      },
+      {
+        "layer": 18,
+        "neuron": 2179,
+        "act_std": 0.51318359375,
+        "act_random": 0.132568359375,
+        "act_single_max": 8.1796875,
+        "act_wakeup": 5.8359375,
+        "act_continuous_clamp": 25.680147171020508,
+        "wakeup_ratio_vs_std": 11.372026641294006,
+        "trigger_tokens": [
+          " benefits",
+          " Benefits",
+          " benefit",
+          "Benefits"
+        ],
+        "promoted_tokens": [
+          " benefits",
+          " benefit",
+          " Benefits",
+          "benefit",
+          " Benefit"
+        ]
+      },
+      {
+        "layer": 18,
+        "neuron": 7758,
+        "act_std": 0.53564453125,
+        "act_random": 0.1695556640625,
+        "act_single_max": 0.66845703125,
+        "act_wakeup": 4.25,
+        "act_continuous_clamp": 4.2094268798828125,
+        "wakeup_ratio_vs_std": 7.93436645396536,
+        "trigger_tokens": [
+          " outcome",
+          " result",
+          " outcomes",
+          " output"
+        ],
+        "promoted_tokens": [
+          " result",
+          "result",
+          " Result",
+          " results",
+          "Result"
+        ]
+      },
+      {
+        "layer": 6,
+        "neuron": 4817,
+        "act_std": 0.215087890625,
+        "act_random": 0.1854248046875,
+        "act_single_max": 0.4658203125,
+        "act_wakeup": 1.85546875,
+        "act_continuous_clamp": 69.44624328613281,
+        "wakeup_ratio_vs_std": 8.626560726447218,
+        "trigger_tokens": [
+          " Venus",
+          ".",
+          " html",
+          " IG"
+        ],
+        "promoted_tokens": [
+          "olks",
+          "]//",
+          "odus",
+          "usk",
+          "Cite"
+        ]
+      },
+      {
+        "layer": 1,
+        "neuron": 1365,
+        "act_std": 0.09075927734375,
+        "act_random": 0.05072021484375,
+        "act_single_max": 0.90869140625,
+        "act_wakeup": 1.802734375,
+        "act_continuous_clamp": 76.86845397949219,
+        "wakeup_ratio_vs_std": 19.86281102891728,
+        "trigger_tokens": [
+          " IP",
+          " oblig",
+          " but",
+          " revival"
+        ],
+        "promoted_tokens": [
+          "outheastern",
+          "outheast",
+          "ocard",
+          "umab",
+          "umper"
+        ]
+      },
+      {
+        "layer": 12,
+        "neuron": 6501,
+        "act_std": 0.2095947265625,
+        "act_random": 0.07843017578125,
+        "act_single_max": 2.33984375,
+        "act_wakeup": 0.82470703125,
+        "act_continuous_clamp": 82.58992004394531,
+        "wakeup_ratio_vs_std": 3.9347699475829936,
+        "trigger_tokens": [
+          " E",
+          "PP",
+          " p",
+          " PB"
+        ],
+        "promoted_tokens": [
+          "skirts",
+          "iberal",
+          "mith",
+          "uscript",
+          "conomic"
+        ]
+      },
+      {
+        "layer": 18,
+        "neuron": 2999,
+        "act_std": 0.5224609375,
+        "act_random": 0.182861328125,
+        "act_single_max": 4.6640625,
+        "act_wakeup": 0.78076171875,
+        "act_continuous_clamp": 13.759668350219727,
+        "wakeup_ratio_vs_std": 1.494392523364486,
+        "trigger_tokens": [
+          " Ge",
+          " wins",
+          " Moroc",
+          " victories"
+        ],
+        "promoted_tokens": [
+          " win",
+          " winning",
+          " victory",
+          "win",
+          " Win"
+        ]
+      },
+      {
+        "layer": 18,
+        "neuron": 7787,
+        "act_std": 0.53662109375,
+        "act_random": 0.252685546875,
+        "act_single_max": 7.44140625,
+        "act_wakeup": 0.703125,
+        "act_continuous_clamp": 17.70665740966797,
+        "wakeup_ratio_vs_std": 1.3102820746132848,
+        "trigger_tokens": [
+          " usage",
+          " Usage",
+          " use",
+          " Use"
+        ],
+        "promoted_tokens": [
+          "hemes",
+          "hisatt",
+          "iolence",
+          "\u03ce",
+          "pun"
+        ]
+      }
+    ],
+    "dead_examples": [
+      {
+        "layer": 12,
+        "neuron": 6274,
+        "act_std": 0.18359375,
+        "act_wakeup": 0.17919921875,
+        "act_continuous_clamp": 2.5426268577575684,
+        "drive_manifold": 2380.445068359375,
+        "trigger_tokens": [
+          "0",
+          " comments",
+          " souven",
+          "AMS"
+        ]
+      },
+      {
+        "layer": 12,
+        "neuron": 2262,
+        "act_std": 0.23681640625,
+        "act_wakeup": 0.1898193359375,
+        "act_continuous_clamp": 2.5628626346588135,
+        "drive_manifold": 2505.019287109375,
+        "trigger_tokens": [
+          " BT",
+          ",",
+          " report",
+          " Kevin"
+        ]
+      },
+      {
+        "layer": 18,
+        "neuron": 3866,
+        "act_std": 0.53076171875,
+        "act_wakeup": 0.2744140625,
+        "act_continuous_clamp": 2.845782995223999,
+        "drive_manifold": 5363.87451171875,
+        "trigger_tokens": [
+          " speech",
+          "capes",
+          "publications",
+          " sexual"
+        ]
+      },
+      {
+        "layer": 23,
+        "neuron": 4707,
+        "act_std": 0.72216796875,
+        "act_wakeup": 5.16015625,
+        "act_continuous_clamp": 5.163290977478027,
+        "drive_manifold": 27327.75390625,
+        "trigger_tokens": [
+          " f",
+          "f",
+          "F",
+          " F"
+        ]
+      },
+      {
+        "layer": 6,
+        "neuron": 7120,
+        "act_std": 0.1715087890625,
+        "act_wakeup": 0.31005859375,
+        "act_continuous_clamp": 6.236411094665527,
+        "drive_manifold": 1681.8258056640625,
+        "trigger_tokens": [
+          "inator",
+          " kiln",
+          "ortunately",
+          " foo"
+        ]
+      },
+      {
+        "layer": 23,
+        "neuron": 7098,
+        "act_std": 0.7119140625,
+        "act_wakeup": 2.42578125,
+        "act_continuous_clamp": 9.385814666748047,
+        "drive_manifold": 24454.77734375,
+        "trigger_tokens": [
+          "],[",
+          " Number",
+          " allure",
+          "\"\"\""
+        ]
+      }
+    ]
+  },
+  "phase3_causal": {
+    "late_summary": {
+      "count": 30,
+      "mean_vocab_pearson_r": 0.8597622354825337,
+      "median_vocab_pearson_r": 0.8498735129833221,
+      "mean_vocab_pearson_r_ci95": [
+        0.8410496570169925,
+        0.8804679583013058
+      ],
+      "mean_vocab_spearman_rho": 0.7929962194116897,
+      "mean_vocab_spearman_rho_ci95": [
+        0.7655747933677517,
+        0.8233861963084073
+      ],
+      "mean_promoted_shift": 0.7759691305458546,
+      "mean_random_shift": -0.00042724079297234616,
+      "mean_suppressed_shift": -0.643239871909221,
+      "mean_top1pct_hit_rate": 0.9958333333333333
+    },
+    "early_summary": {
+      "count": 10,
+      "mean_vocab_pearson_r": 0.19123036228120327,
+      "mean_vocab_pearson_r_ci95": [
+        0.05358057457022369,
+        0.33565592631697655
+      ],
+      "mean_vocab_spearman_rho": 0.1382069157312348,
+      "mean_promoted_shift": 0.48635164052248003,
+      "mean_random_shift": -0.1804917711764574,
+      "mean_suppressed_shift": -0.24846043065190315,
+      "mean_top1pct_hit_rate": 0.4625
+    },
+    "top_examples": [
+      {
+        "layer": 23,
+        "neuron": 4550,
+        "zone": "late",
+        "clamp_val": 19.572490692138672,
+        "out_kurtosis": 156.79318237304688,
+        "vocab_pearson_r": 0.9998977184295654,
+        "vocab_spearman_rho": 0.9998161034248886,
+        "promoted_logit_shift": 4.714378356933594,
+        "suppressed_logit_shift": -0.7353957891464233,
+        "random_logit_shift": -0.019040847197175026,
+        "top1pct_hit_rate": 1.0,
+        "promoted_tokens": [
+          " number",
+          "number",
+          " Number",
+          "Number",
+          " numbers"
+        ]
+      },
+      {
+        "layer": 23,
+        "neuron": 1531,
+        "zone": "late",
+        "clamp_val": 19.572490692138672,
+        "out_kurtosis": 287.6927490234375,
+        "vocab_pearson_r": 0.999841570854187,
+        "vocab_spearman_rho": 0.9988620750661802,
+        "promoted_logit_shift": 4.075952529907227,
+        "suppressed_logit_shift": -0.5366653203964233,
+        "random_logit_shift": -0.01010331604629755,
+        "top1pct_hit_rate": 1.0,
+        "promoted_tokens": [
+          " \u201c",
+          " \u201d",
+          "\u201d",
+          "\u201c",
+          "\u2019"
+        ]
+      },
+      {
+        "layer": 23,
+        "neuron": 1043,
+        "zone": "late",
+        "clamp_val": 19.572490692138672,
+        "out_kurtosis": 198.61099243164062,
+        "vocab_pearson_r": 0.9984385371208191,
+        "vocab_spearman_rho": 0.9975012554817118,
+        "promoted_logit_shift": 0.7610641717910767,
+        "suppressed_logit_shift": -4.507242202758789,
+        "random_logit_shift": 0.008474227041006088,
+        "top1pct_hit_rate": 1.0,
+        "promoted_tokens": [
+          "ricts",
+          "folios",
+          "raines",
+          "ophones",
+          "ispens"
+        ]
+      },
+      {
+        "layer": 22,
+        "neuron": 5478,
+        "zone": "late",
+        "clamp_val": 3.052734375,
+        "out_kurtosis": 184.7667999267578,
+        "vocab_pearson_r": 0.900221586227417,
+        "vocab_spearman_rho": 0.8514906211029395,
+        "promoted_logit_shift": 0.15666791796684265,
+        "suppressed_logit_shift": -0.8567993640899658,
+        "random_logit_shift": -0.00475947605445981,
+        "top1pct_hit_rate": 1.0,
+        "promoted_tokens": [
+          "corrh",
+          "rosclerosis",
+          "soriasis",
+          "ixties",
+          "edipus"
+        ]
+      },
+      {
+        "layer": 21,
+        "neuron": 1283,
+        "zone": "late",
+        "clamp_val": 2.4945569038391113,
+        "out_kurtosis": 173.38938903808594,
+        "vocab_pearson_r": 0.8964537978172302,
+        "vocab_spearman_rho": 0.8555913570984409,
+        "promoted_logit_shift": 0.13802415132522583,
+        "suppressed_logit_shift": -0.922899603843689,
+        "random_logit_shift": -0.005496658384799957,
+        "top1pct_hit_rate": 1.0,
+        "promoted_tokens": [
+          " Pp",
+          "incinnati",
+          "omaly",
+          "arnation",
+          "ateness"
+        ]
+      },
+      {
+        "layer": 22,
+        "neuron": 4725,
+        "zone": "late",
+        "clamp_val": 3.052734375,
+        "out_kurtosis": 175.95547485351562,
+        "vocab_pearson_r": 0.8926007747650146,
+        "vocab_spearman_rho": 0.8458872798953491,
+        "promoted_logit_shift": 0.10781250149011612,
+        "suppressed_logit_shift": -0.6364685297012329,
+        "random_logit_shift": -0.0023358308244496584,
+        "top1pct_hit_rate": 1.0,
+        "promoted_tokens": [
+          "toplasm",
+          "zekiel",
+          "leanor",
+          "nyder",
+          "joice"
+        ]
+      },
+      {
+        "layer": 22,
+        "neuron": 7175,
+        "zone": "late",
+        "clamp_val": 3.052734375,
+        "out_kurtosis": 161.70152282714844,
+        "vocab_pearson_r": 0.8875271081924438,
+        "vocab_spearman_rho": 0.8424095890931816,
+        "promoted_logit_shift": 0.1275993436574936,
+        "suppressed_logit_shift": -0.9446792602539062,
+        "random_logit_shift": -0.015066849067807198,
+        "top1pct_hit_rate": 1.0,
+        "promoted_tokens": [
+          "etry",
+          "ophysiology",
+          "iliency",
+          "leanor",
+          "ometimes"
+        ]
+      },
+      {
+        "layer": 21,
+        "neuron": 2706,
+        "zone": "late",
+        "clamp_val": 2.4945569038391113,
+        "out_kurtosis": 270.07623291015625,
+        "vocab_pearson_r": 0.8841512203216553,
+        "vocab_spearman_rho": 0.7896616046852202,
+        "promoted_logit_shift": 1.0778107643127441,
+        "suppressed_logit_shift": -0.14424636960029602,
+        "random_logit_shift": 0.0008430634043179452,
+        "top1pct_hit_rate": 1.0,
+        "promoted_tokens": [
+          " their",
+          "their",
+          "Their",
+          " Their",
+          " theirs"
+        ]
+      }
+    ]
+  },
+  "phase3_pruning": {
+    "eval_corpus": "wikitext-2-raw-v1",
+    "eval_tokens": 16352,
+    "baseline_ppl": 10.032722732971967,
+    "sparsities": [
+      0.05,
+      0.1,
+      0.2,
+      0.3,
+      0.4
+    ],
+    "random_seeds": 3,
+    "protected_structural_sinks": 13,
+    "late_layer_range": [
+      12,
+      23
+    ],
+    "early_layer_range": [
+      0,
+      11
+    ],
+    "curves": {
+      "wemg_late_sphere_sink_safe": [
+        {
+          "sparsity": 0.05,
+          "ppl": 16.12780937500428,
+          "delta_ppl_pct": 60.75206904703107
+        },
+        {
+          "sparsity": 0.1,
+          "ppl": 19.6134803331935,
+          "delta_ppl_pct": 95.4950899692954
+        },
+        {
+          "sparsity": 0.2,
+          "ppl": 29.307003842188134,
+          "delta_ppl_pct": 192.11416105293483
+        },
+        {
+          "sparsity": 0.3,
+          "ppl": 46.00655139242136,
+          "delta_ppl_pct": 358.5649640373641
+        },
+        {
+          "sparsity": 0.4,
+          "ppl": 76.13744223657243,
+          "delta_ppl_pct": 658.8911232077719
+        }
+      ],
+      "wemg_late_two_gate": [
+        {
+          "sparsity": 0.05,
+          "ppl": 11.90244716215939,
+          "delta_ppl_pct": 18.636261351494156
+        },
+        {
+          "sparsity": 0.1,
+          "ppl": 13.823812390947385,
+          "delta_ppl_pct": 37.78724638244232
+        },
+        {
+          "sparsity": 0.2,
+          "ppl": 17.88551472272193,
+          "delta_ppl_pct": 78.27179319869184
+        },
+        {
+          "sparsity": 0.3,
+          "ppl": 26.511416754286216,
+          "delta_ppl_pct": 164.24947105493075
+        },
+        {
+          "sparsity": 0.4,
+          "ppl": 41.19916890783468,
+          "delta_ppl_pct": 310.64793680020654
+        }
+      ],
+      "mag_late_down_l2": [
+        {
+          "sparsity": 0.05,
+          "ppl": 24.803913955364102,
+          "delta_ppl_pct": 147.23013498466835
+        },
+        {
+          "sparsity": 0.1,
+          "ppl": 27.752074406061826,
+          "delta_ppl_pct": 176.61558227714426
+        },
+        {
+          "sparsity": 0.2,
+          "ppl": 62.966098306662204,
+          "delta_ppl_pct": 527.6072805214454
+        },
+        {
+          "sparsity": 0.3,
+          "ppl": 267.4255337343741,
+          "delta_ppl_pct": 2565.532984934343
+        },
+        {
+          "sparsity": 0.4,
+          "ppl": 636.2312173700022,
+          "delta_ppl_pct": 6241.560853456708
+        }
+      ],
+      "random_late_mean": [
+        {
+          "sparsity": 0.05,
+          "ppl": 11.307583895047017,
+          "ppl_std": 0.030880777518172337,
+          "delta_ppl_pct": 12.707030743362335
+        },
+        {
+          "sparsity": 0.1,
+          "ppl": 13.550268686729808,
+          "ppl_std": 0.12297015226432995,
+          "delta_ppl_pct": 35.06073124295191
+        },
+        {
+          "sparsity": 0.2,
+          "ppl": 17.625139166236583,
+          "ppl_std": 0.28440704555258634,
+          "delta_ppl_pct": 75.67653004415814
+        },
+        {
+          "sparsity": 0.3,
+          "ppl": 26.949349564877007,
+          "ppl_std": 2.5157084473807543,
+          "delta_ppl_pct": 168.61451554232153
+        },
+        {
+          "sparsity": 0.4,
+          "ppl": 45.14240731791933,
+          "ppl_std": 13.282034787209737,
+          "delta_ppl_pct": 349.951708219359
+        }
+      ],
+      "wemg_early_scaffolding": [
+        {
+          "sparsity": 0.05,
+          "ppl": 41.52165667010401,
+          "delta_ppl_pct": 313.8622961605972
+        },
+        {
+          "sparsity": 0.1,
+          "ppl": 80.10659405000837,
+          "delta_ppl_pct": 698.4531834687573
+        },
+        {
+          "sparsity": 0.2,
+          "ppl": 146.3708900044465,
+          "delta_ppl_pct": 1358.9348664386685
+        },
+        {
+          "sparsity": 0.3,
+          "ppl": 273.382822622759,
+          "delta_ppl_pct": 2624.911570857052
+        },
+        {
+          "sparsity": 0.4,
+          "ppl": 464.1678223535668,
+          "delta_ppl_pct": 4526.538923757017
+        }
+      ],
+      "inverse_late_control": [
+        {
+          "sparsity": 0.05,
+          "ppl": 14.004341401536498,
+          "delta_ppl_pct": 39.58664835331325
+        },
+        {
+          "sparsity": 0.1,
+          "ppl": 17.24254433329594,
+          "delta_ppl_pct": 71.86306042954129
+        },
+        {
+          "sparsity": 0.2,
+          "ppl": 25.77607188024963,
+          "delta_ppl_pct": 156.9200063262792
+        },
+        {
+          "sparsity": 0.3,
+          "ppl": 38.25528895477113,
+          "delta_ppl_pct": 281.3051548713423
+        },
+        {
+          "sparsity": 0.4,
+          "ppl": 52.358621702911364,
+          "delta_ppl_pct": 421.8784879884875
+        }
+      ]
+    }
+  },
+  "total_wall_seconds": 278.7264249760001
+}

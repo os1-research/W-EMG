@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software or preprint in your research, please cite it using the metadata below."
+title: "Weight-Space Electromyography: Zero-Inference Router Tomography, Contextual Gate Wake-Up, and Calibration-Free MoE Surgery"
+type: software
+authors:
+  - family-names: Obaid
+    given-names: Hasan Hafedh
+    email: hassan.h.obaid@gmail.com
+license: MIT
+date-released: "2026-12-08"
+keywords:
+  - mechanistic interpretability
+  - mixture-of-experts
+  - weight-space analysis
+  - pruning
+  - large language models
+preferred-citation:
+  type: article
+  title: "Weight-Space Electromyography: Zero-Inference Router Tomography, Contextual Gate Wake-Up, and Calibration-Free MoE Surgery"
+  authors:
+    - family-names: Obaid
+      given-names: Hasan Hafedh
+      email: hassan.h.obaid@gmail.com
+  year: 2026
+  journal: "Preprint"
