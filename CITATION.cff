@@ -7,6 +7,8 @@ authors:
     given-names: Hasan Hafedh
     email: hassan.h.obaid@gmail.com
 license: MIT
+repository-code: "https://github.com/os1-research/W-EMG"
+url: "https://github.com/os1-research/W-EMG"
 date-released: "2026-12-08"
 keywords:
   - mechanistic interpretability

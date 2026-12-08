@@ -27,5 +27,9 @@ dev = [
     "pytest>=8.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/os1-research/W-EMG"
+Repository = "https://github.com/os1-research/W-EMG"
+
 [tool.setuptools.packages.find]
 where = ["src"]
