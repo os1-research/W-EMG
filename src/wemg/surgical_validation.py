@@ -37,6 +37,52 @@ HELD_OUT_TEXTS = [
 _WIKITEXT2_TEXT_CACHE: str | None = None
 
 
+def _normalized_rank_np(values: np.ndarray) -> np.ndarray:
+    arr = np.asarray(values, dtype=np.float64).reshape(-1)
+    n = arr.size
+    if n <= 1:
+        return np.zeros(n, dtype=np.float64)
+    order = np.argsort(arr, kind="mergesort")
+    ranks = np.empty(n, dtype=np.float64)
+    ranks[order] = np.arange(n, dtype=np.float64) / float(n - 1)
+    return ranks
+
+
+def compute_veto_hybrid_safe_rooms(
+    live_drive: np.ndarray,
+    live_freq: np.ndarray,
+    router_kurtosis: np.ndarray,
+    out_kurtosis: np.ndarray,
+    graft_score: np.ndarray,
+    *,
+    veto_quantile: float | None = 0.75,
+) -> list[int]:
+    """Rank 1D layer experts `0..E-1` from safest grafting room to sharpest protected specialist.
+
+    When `veto_quantile` is in `(0, 1]` (default `0.75`), uses Noisy-OR static kurtosis fusion and places a hard
+    veto barrier on any expert whose static specialist peak `max(rank(rk), rank(ok), rank(graft_score))` or live
+    drive rank reaches `veto_quantile`, preventing single-language calibration from deleting dormant code or
+    multilingual specialists. Pass `veto_quantile=None` for linear rank fusion.
+    """
+    if veto_quantile is not None and not 0.0 < float(veto_quantile) <= 1.0:
+        raise ValueError(f"veto_quantile must be None or in (0, 1], got {veto_quantile!r}")
+    r_drive = _normalized_rank_np(live_drive)
+    r_freq = _normalized_rank_np(live_freq)
+    r_rk = _normalized_rank_np(router_kurtosis)
+    r_ok = _normalized_rank_np(out_kurtosis)
+    if veto_quantile is None:
+        k_static = _normalized_rank_np(0.5 * r_rk + 0.5 * r_ok)
+        score = 0.60 * r_drive + 0.15 * r_freq + 0.25 * k_static
+    else:
+        r_gs = _normalized_rank_np(graft_score)
+        k_or = _normalized_rank_np(1.0 - (1.0 - r_rk) * (1.0 - r_ok))
+        k_peak = np.maximum(np.maximum(r_rk, r_ok), r_gs)
+        s_base = 0.60 * r_drive + 0.15 * r_freq + 0.25 * k_or
+        protected = (np.maximum(r_drive, k_peak) >= float(veto_quantile)).astype(np.float64)
+        score = s_base + protected * (1.0 + s_base)
+    return np.argsort(score, kind="mergesort").tolist()
+
+
 def _bootstrap_mean_ci95(vals: list[float], n_boot: int = 1000, seed: int = 42) -> list[float]:
     if not vals:
         return [0.0, 0.0]

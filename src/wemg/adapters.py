@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import math
 import warnings
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -13,6 +14,74 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from transformers import AutoModelForCausalLM, AutoTokenizer
+
+_FP8_DTYPES = tuple(
+    dt
+    for _dt_name in ("float8_e4m3fn", "float8_e5m2", "float8_e4m3fnuz", "float8_e5m2fnuz")
+    if (dt := getattr(torch, _dt_name, None)) is not None
+)
+
+
+def dequantize_tensor(
+    weight: torch.Tensor,
+    *,
+    module: nn.Module | None = None,
+    attr: str = "weight",
+    device: torch.device | None = None,
+    dtype: torch.dtype = torch.float32,
+) -> torch.Tensor:
+    """Reconstruct float weight tensor from FP32/BF16/FP16, `bitsandbytes` 4-bit/8-bit, or FP8 + scale."""
+    target_dev = weight.device if device is None else torch.device(device)
+
+    qstate = getattr(weight, "quant_state", None)
+    if qstate is not None:
+        import bitsandbytes.functional as bnb_f
+
+        full = bnb_f.dequantize_4bit(weight.data, qstate)
+        if module is not None and full.ndim != 2 and hasattr(module, "out_features") and hasattr(module, "in_features"):
+            full = full.view(int(module.out_features), int(module.in_features))
+        return full.to(device=target_dev, dtype=dtype)
+
+    meta4 = getattr(weight, "_packed_4bit_meta", None)
+    if meta4 is not None:
+        packed = weight.detach().reshape(-1)
+        q_idx = torch.stack([(packed >> 4) & 0x0F, packed & 0x0F], dim=-1).reshape(-1).long()
+        cb = meta4["codebook"].to(device=weight.device, dtype=torch.float32)
+        bs = int(meta4["block_size"])
+        amax = meta4["absmax"].to(device=weight.device, dtype=torch.float32).unsqueeze(-1)
+        full = (cb[q_idx].view(-1, bs) * amax).reshape(meta4["shape"])
+        return full.to(device=target_dev, dtype=dtype)
+
+    scb = getattr(weight, "SCB", None)
+    if scb is None and module is not None:
+        scb = getattr(getattr(module, "state", None), "SCB", None)
+    if weight.dtype == torch.int8 and scb is not None:
+        full = weight.detach().to(device=target_dev, dtype=torch.float32) * (
+            scb.detach().to(device=target_dev, dtype=torch.float32).unsqueeze(-1) / 127.0
+        )
+        return full.to(dtype=dtype)
+
+    scale = getattr(weight, "_weight_scale", None)
+    if scale is None and module is not None:
+        for s_name in (f"{attr}_scale", f"{attr}_scale_inv", "weight_scale", "weight_scale_inv"):
+            cand = getattr(module, s_name, None)
+            if isinstance(cand, torch.Tensor):
+                scale = cand
+                break
+    if weight.dtype in _FP8_DTYPES or scale is not None:
+        out = weight.detach().to(device=target_dev, dtype=torch.float32)
+        if isinstance(scale, torch.Tensor):
+            sf = scale.detach().to(device=target_dev, dtype=torch.float32)
+            if sf.ndim == 2 and out.ndim == 2 and any(s not in (1, w) for w, s in zip(out.shape, sf.shape)):
+                rep_r = math.ceil(out.shape[0] / sf.shape[0])
+                rep_c = math.ceil(out.shape[1] / sf.shape[1])
+                sf = sf.repeat_interleave(rep_r, dim=0).repeat_interleave(rep_c, dim=1)[: out.shape[0], : out.shape[1]]
+            elif sf.ndim == 1 and out.ndim == 2 and sf.shape[0] == out.shape[0]:
+                sf = sf[:, None]
+            out = out * sf
+        return out.to(dtype=dtype)
+
+    return weight.detach().to(device=target_dev, dtype=dtype)
 
 
 class _StopAtLayer(Exception):
@@ -158,7 +227,10 @@ class ModelAdapter:
         self.hidden_size = int(self.config.hidden_size)
         self.vocab_size = int(self._lm_head.weight.shape[0])
 
-        mlp0 = self._layers[0].mlp
+        mlp0 = next(
+            (layer.mlp for layer in self._layers if hasattr(layer.mlp, "experts") and hasattr(layer.mlp, "gate")),
+            self._layers[0].mlp,
+        )
         if hasattr(mlp0, "experts") and hasattr(mlp0, "gate"):
             self.arch_type = "moe_swiglu"
             exp0 = mlp0.experts
@@ -184,12 +256,16 @@ class ModelAdapter:
             self.arch_type = "swiglu"
             self.num_experts = 0
             self.top_k = 0
-            self.intermediate_size = int(mlp0.down_proj.weight.shape[1])
+            self.intermediate_size = int(
+                getattr(mlp0.down_proj, "in_features", None) or dequantize_tensor(mlp0.down_proj.weight, module=mlp0.down_proj).shape[1]
+            )
         elif hasattr(mlp0, "dense_h_to_4h") and hasattr(mlp0, "dense_4h_to_h"):
             self.arch_type = "gelu"
             self.num_experts = 0
             self.top_k = 0
-            self.intermediate_size = int(mlp0.dense_4h_to_h.weight.shape[1])
+            self.intermediate_size = int(
+                getattr(mlp0.dense_4h_to_h, "in_features", None) or dequantize_tensor(mlp0.dense_4h_to_h.weight, module=mlp0.dense_4h_to_h).shape[1]
+            )
         else:
             raise ValueError(f"Unsupported MLP module in {self.arch_class}: {type(mlp0).__name__}")
 
@@ -263,31 +339,24 @@ class ModelAdapter:
     def get_mlp_weights(self, layer_idx: int, device: torch.device | None = None, dtype: torch.dtype = torch.float32) -> dict[str, torch.Tensor]:
         mlp = self._layers[layer_idx].mlp
         if self.arch_type == "swiglu":
-            out = {
-                "W_gate": mlp.gate_proj.weight.detach(),
-                "W_up": mlp.up_proj.weight.detach(),
-                "W_down": mlp.down_proj.weight.detach(),
+            return {
+                "W_gate": dequantize_tensor(mlp.gate_proj.weight, module=mlp.gate_proj, device=device, dtype=dtype),
+                "W_up": dequantize_tensor(mlp.up_proj.weight, module=mlp.up_proj, device=device, dtype=dtype),
+                "W_down": dequantize_tensor(mlp.down_proj.weight, module=mlp.down_proj, device=device, dtype=dtype),
             }
-        elif self.arch_type == "gelu":
+        if self.arch_type == "gelu":
             out = {
-                "W_in": mlp.dense_h_to_4h.weight.detach(),
-                "b_in": mlp.dense_h_to_4h.bias.detach(),
-                "W_out": mlp.dense_4h_to_h.weight.detach(),
-                "b_out": mlp.dense_4h_to_h.bias.detach(),
+                "W_in": dequantize_tensor(mlp.dense_h_to_4h.weight, module=mlp.dense_h_to_4h, device=device, dtype=dtype),
+                "b_in": mlp.dense_h_to_4h.bias.detach().to(device=device or mlp.dense_h_to_4h.bias.device, dtype=dtype),
+                "W_out": dequantize_tensor(mlp.dense_4h_to_h.weight, module=mlp.dense_4h_to_h, device=device, dtype=dtype),
+                "b_out": mlp.dense_4h_to_h.bias.detach().to(device=device or mlp.dense_4h_to_h.bias.device, dtype=dtype),
             }
-        else:
-            raise ValueError("Use get_moe_router_weight / iter_expert_weights for MoE")
-        if device is not None:
-            out = {k: v.to(device=device, dtype=dtype) for k, v in out.items()}
-        else:
-            out = {k: v.to(dtype=dtype) for k, v in out.items()}
-        return out
+            return out
+        raise ValueError("Use get_moe_router_weight / iter_expert_weights for MoE")
 
     def get_moe_router_weight(self, layer_idx: int, device: torch.device | None = None, dtype: torch.dtype = torch.float32) -> torch.Tensor:
-        w = self._layers[layer_idx].mlp.gate.weight.detach()
-        if device is not None:
-            w = w.to(device=device)
-        return w.to(dtype=dtype)
+        gate = self._layers[layer_idx].mlp.gate
+        return dequantize_tensor(gate.weight, module=gate, device=device, dtype=dtype)
 
     def iter_expert_weights(
         self, layer_idx: int, device: torch.device | None = None, dtype: torch.dtype = torch.float32
@@ -296,27 +365,31 @@ class ModelAdapter:
         experts = self._layers[layer_idx].mlp.experts
         if isinstance(experts, nn.ModuleList):
             for e_idx, exp in enumerate(experts):
-                wg = exp.gate_proj.weight.detach()
-                wu = exp.up_proj.weight.detach()
-                wd = exp.down_proj.weight.detach()
-                if device is not None:
-                    wg, wu, wd = wg.to(device=device), wu.to(device=device), wd.to(device=device)
-                yield e_idx, wg.to(dtype), wu.to(dtype), wd.to(dtype)
+                wg = dequantize_tensor(exp.gate_proj.weight, module=exp.gate_proj, device=device, dtype=dtype)
+                wu = dequantize_tensor(exp.up_proj.weight, module=exp.up_proj, device=device, dtype=dtype)
+                wd = dequantize_tensor(exp.down_proj.weight, module=exp.down_proj, device=device, dtype=dtype)
+                yield e_idx, wg, wu, wd
             return
 
         if hasattr(experts, "gate_up_proj") and hasattr(experts, "down_proj"):
             gu = experts.gate_up_proj.detach()
             dn = experts.down_proj.detach()
+            gu_scale = getattr(experts, "gate_up_proj_scale", None)
+            dn_scale = getattr(experts, "down_proj_scale", None)
             for e_idx in range(self.num_experts):
-                gu_e = gu[e_idx]
-                dn_e = dn[e_idx]
+                gu_e = gu[e_idx].to(device=device or gu.device, dtype=torch.float32)
+                if isinstance(gu_scale, torch.Tensor):
+                    s_gu = gu_scale[e_idx] if (gu_scale.ndim == gu.ndim and gu_scale.shape[0] == gu.shape[0]) else gu_scale
+                    gu_e = gu_e * s_gu.to(device=gu_e.device, dtype=torch.float32)
+                dn_e = dn[e_idx].to(device=device or dn.device, dtype=torch.float32)
+                if isinstance(dn_scale, torch.Tensor):
+                    s_dn = dn_scale[e_idx] if (dn_scale.ndim == dn.ndim and dn_scale.shape[0] == dn.shape[0]) else dn_scale
+                    dn_e = dn_e * s_dn.to(device=dn_e.device, dtype=torch.float32)
                 if gu_e.shape[0] == self.hidden_size and gu_e.shape[1] == 2 * self.intermediate_size:
                     gu_e = gu_e.t()
                 wg, wu = gu_e.chunk(2, dim=0)
                 if dn_e.shape[0] == self.intermediate_size and dn_e.shape[1] == self.hidden_size:
                     dn_e = dn_e.t()
-                if device is not None:
-                    wg, wu, dn_e = wg.to(device=device), wu.to(device=device), dn_e.to(device=device)
                 yield e_idx, wg.to(dtype), wu.to(dtype), dn_e.to(dtype)
             return
 
