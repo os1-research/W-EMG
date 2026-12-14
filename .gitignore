@@ -46,3 +46,5 @@ paper/wemg_arxiv_submission.tar.gz
 *AUDIT*.md
 *SPEC*.md
 .mcp*
+run_v4_colab.py
+uv.lock

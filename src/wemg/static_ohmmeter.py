@@ -229,9 +229,21 @@ def compute_gelu_layernorm_ceiling(
 
 
 def compute_aimer_score(tensor: torch.Tensor) -> float:
-    """AIMER (2026) calibration-free weight concentration: mean(|W|) / RMS(W)."""
+    """Single-tensor weight concentration: mean(|W|) / RMS(W)."""
     mf = tensor.float()
     return float((mf.abs().mean() / (mf.pow(2).mean().sqrt() + 1e-12)).item())
+
+
+def compute_aimer_concat_score(W_gate: torch.Tensor, W_up: torch.Tensor, W_down: torch.Tensor) -> float:
+    """Exact AIMER (Liu et al., 2026) score over concatenated [W_gate, W_up, W_down] weights."""
+    w_all = torch.cat([W_gate.float().reshape(-1), W_up.float().reshape(-1), W_down.float().reshape(-1)])
+    return float((w_all.abs().mean() / (w_all.pow(2).mean().sqrt() + 1e-12)).item())
+
+
+def compute_expert_frobenius(W_gate: torch.Tensor, W_up: torch.Tensor, W_down: torch.Tensor) -> float:
+    """Exact combined expert Frobenius norm sqrt(||W_g||_F^2 + ||W_u||_F^2 + ||W_d||_F^2)."""
+    sq = W_gate.float().pow(2).sum() + W_up.float().pow(2).sum() + W_down.float().pow(2).sum()
+    return float(sq.sqrt().item())
 
 
 def _classify_tokens(tokens: list[str]) -> str:
@@ -606,8 +618,8 @@ def run_moe_static_atlas(
 
         for e_idx, wg, wu, wd in adapter.iter_expert_weights(l, device=device, dtype=torch.float16):
             wg_f, wu_f, wd_f = wg.float(), wu.float(), wd.float()
-            expert_energy[l, e_idx] = float(wg_f.norm().item() * wd_f.norm().item())
-            aimer_score[l, e_idx] = (compute_aimer_score(wg_f) + compute_aimer_score(wu_f) + compute_aimer_score(wd_f)) / 3.0
+            expert_energy[l, e_idx] = compute_expert_frobenius(wg_f, wu_f, wd_f)
+            aimer_score[l, e_idx] = compute_aimer_concat_score(wg_f, wu_f, wd_f)
 
             a_sub = F.silu((E_sub_h @ wg.t()).float()) * (E_sub_h @ wu.t()).float()
             layer_trig_std[e_idx] = a_sub.std(dim=0, unbiased=False).cpu().numpy()

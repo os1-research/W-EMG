@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software or preprint in your research, please cite it using the metadata below."
-title: "Weight-Space Electromyography: Zero-Inference Router Tomography, Contextual Gate Wake-Up, and Calibration-Free MoE Surgery"
+title: "Weight-Space Electromyography: Diagnostic Boundaries of Static MoE Inspection and Self-Prior Mask-Aware Expert Surgery"
 type: software
 authors:
   - family-names: Obaid
@@ -9,7 +9,7 @@ authors:
 license: MIT
 repository-code: "https://github.com/os1-research/W-EMG"
 url: "https://github.com/os1-research/W-EMG"
-date-released: "2026-12-08"
+date-released: "2026-12-14"
 keywords:
   - mechanistic interpretability
   - mixture-of-experts
@@ -18,7 +18,7 @@ keywords:
   - large language models
 preferred-citation:
   type: article
-  title: "Weight-Space Electromyography: Zero-Inference Router Tomography, Contextual Gate Wake-Up, and Calibration-Free MoE Surgery"
+  title: "Weight-Space Electromyography: Diagnostic Boundaries of Static MoE Inspection and Self-Prior Mask-Aware Expert Surgery"
   authors:
     - family-names: Obaid
       given-names: Hasan Hafedh

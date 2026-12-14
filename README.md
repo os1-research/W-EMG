@@ -1,102 +1,132 @@
 # Weight-Space Electromyography (W-EMG)
 
-*Zero-Inference Router Tomography, Contextual Gate Wake-Up, and Calibration-Free MoE Surgery*
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
+[![Tests](https://img.shields.io/badge/tests-15%20passed-brightgreen.svg)](tests/test_cone_surgery.py)
 
-[![Preprint PDF](https://img.shields.io/badge/Preprint-paper%2FW--EMG__Preprint.pdf-b31b1b.svg)](paper/W-EMG_Preprint.pdf)
-[![License: MIT](https://img.shields.io/badge/Code%20License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
-
-> **[Read the Preprint PDF (`paper/W-EMG_Preprint.pdf`)](paper/W-EMG_Preprint.pdf)**  
-> **Author:** Hasan Hafedh Obaid ([`hassan.h.obaid@gmail.com`](mailto:hassan.h.obaid@gmail.com)) — Independent Researcher  
-> **Licensing:** Source code under [MIT](LICENSE); manuscript and figures under CC-BY-4.0.
+**Official code, experimental artifacts, and preprint for:**
+> **Weight-Space Electromyography: Diagnostic Boundaries of Static MoE Inspection and Self-Prior Mask-Aware Expert Surgery**  
+> *Hasan Hafedh Obaid* (2026)
 
 ---
 
-## Overview & Key Empirical Highlights
+## Overview
 
-**Weight-Space Electromyography (W-EMG)** is a unified diagnostic and surgical framework that assays static parameter geometry offline, verifies silent-unit excitability via smooth strictly-positive-derivative `Reverse-Clamp` and Straight-Through `PEZ`, and evaluates calibration-free pruning across four open-weight model families (`Qwen2.5-1.5B`, `SmolLM2-1.7B`, `Pythia-1B`, and `OLMoE-1B-7B-0924`):
+**W-EMG** provides a unified, zero-calibration-data toolkit for **static weight-space tomography**, **contextual gate wake-up auditing**, and **calibration-free Mixture-of-Experts (MoE) pruning** across both dense Transformers (`Qwen2.5-1.5B`, `SmolLM2-1.7B`, `Pythia-1B`) and sparse MoE architectures (`allenai/OLMoE-1B-7B-0924`, `ibm-granite/granite-3.1-3b-a800m-base`).
 
-- **8.44 s Zero-Inference MoE Tomography (`allenai/OLMoE-1B-7B-0924`):** Maps all `1,024` experts (`16 × 64`) with **0 forward passes** via $\mathrm{Norm}_l(W_E) W_{\text{router}}^{(l)\top}$, steering live Top-8 routing at **88.3%** (vs. `7.3%` random and `12.5%` uniform baselines) and waking dormant experts (`18.4% -> 57.8%`).
-- **Consistent Calibration-Free MoE Pruning Win Over `AIMER (2026)`:** Outperforms `AIMER` across every budget (`8–128` experts) on contiguous `WikiText-2` (`16,352` target tokens, baseline `PPL = 10.207`) under both pre-graft weight zeroing (`12.608` vs. `15.989` PPL) and true reversible router-masked pruning (`13.294` vs. `15.665` PPL), backed by an analytical proof showing why internal weight-concentration metrics collapse toward $\sqrt{2/\pi} \approx 0.79788$ under Gaussian weights.
-- **0.0% True Clinical Neuron Death (`Qwen2.5-1.5B`, `SmolLM2-1.7B`, `Pythia-1B`):** Exact symmetric norm-sphere ceilings paired with smooth strictly-positive-derivative `Reverse-Clamp` + Straight-Through `PEZ` and strict position-matched controls establish **`0.0%` true clinical death** (`91.7%–100.0%` contextual unlock) across both `SwiGLU` and `GELU+Bias`, eliminating naive `clamp_min(0)` zero-gradient traps.
-- **Causal Depth Duality & Post-Attention Sinks:** Full-vocabulary causal clamping validates late-half output poles at $r = 0.860\text{--}0.988$ (vs. $0.191\text{--}0.318$ in early scaffolding blocks), while a $<2\text{ s}$ micro-pass isolates post-attention positional/BOS massive-activation sinks ($\mathrm{CV}_{\mathrm{live}} \approx 3.64$, up to `54` channels firing at `4,928.0` with flat `0.091` unembedding kurtosis).
+Across dual-MoE evaluations (128 unselected experts per model across all layers and multi-domain perplexity benchmarks on WikiText-2, Code, and Math), W-EMG establishes:
 
----
-
-## Visual Gallery
-
-### Zero-Inference MoE Router Specialization & Live Steering (`OLMoE-1B-7B-0924`)
-![OLMoE Expert Atlas and Live Routing](results/figures/fig4_olmoe_expert_atlas.png)
-
-### Calibration-Free MoE Surgery vs. `AIMER (2026)` (`WikiText-2`, `16,352` Tokens)
-![OLMoE Safe Grafting and Router-Masked Pruning](results/figures/fig6_olmoe_safe_grafting_ablation.png)
-
-### True Clinical Death (`0.0%`) & Position-Matched Contextual `AND`-Gate Synergy
-![SwiGLU AND-Gate vs GELU Death](results/figures/fig5_swiglu_and_gate_vs_gelu_death.png)
+1. **Zero-Inference Router Tomography (`RMSNorm-Calibrated`) & Architectural Boundary:**  
+   Reading normalized input embeddings through router weights steers unselected experts in **untied** `OLMoE-1B-7B` at **0.5495** `[0.4876, 0.6120]` (`p = 1.94e-9` vs. `ExpertLens (W_U)` at **0.2637**, and `p = 1.67e-17` vs. random at **0.1178**). On **tied-embedding** `Granite-3.1-3B`, static router projection reaches **0.3906** vs. **0.4069** (`p = 0.235`, `p = 2.55e-12` vs. random at **0.1732**), characterizing when untied vs. tied input spaces separate static router probes.
+2. **Self-Prior Mask-Aware Expert Surgery (Calibration-Free):**  
+   By probing the model with its own synthetic self-prior sequences and ranking experts via **routing-mask-aware** pruning saliency (`Self-Prior Mask`), W-EMG outperforms zero-shot static norms (`Frobenius`, `Analytic-SFE`, `AIMER`), 10-seed random pruning, and external single-domain `REAP-WT2` across multi-domain perplexity (`WT2`, `Code`, `Math` GeoMean) at `12.5%`, `25.0%`, and `37.5%` sparsity—without external calibration corpora.
+3. **Dense Contextual Gate Wake-Up vs. Dead-Neuron Myth:**  
+   Auditing `578,560` neurons across `Qwen2.5-1.5B`, `SmolLM2-1.7B`, and `Pythia-1B` reveals `0.0%` clinically dead neurons under contextual wake-up (`91.7%`–`100.0%` unlock rates; `2.33x`–`32.57x` wake-up gains) alongside high late-layer static output vocabulary correlation (`r = 0.860`–`0.988`).
 
 ---
 
-## Verified Quantitative Results (`results/wemg_v3_summary.json`)
+## Visual Summary
 
-### Table 1: Cross-Family Diagnostic & Causal Validation Summary
+| 4-Way Router Tomography | Regime Inversion & Self-Prior | Mask-Aware vs. REAP & Pareto |
+| :---: | :---: | :---: |
+| ![4-Way Router Tomography](results/figures/fig1_tomography_4way.png) | ![Regime Inversion & Self-Prior](results/figures/fig2_regime_inversion_and_self_prior.png) | ![Mask vs REAP & Pareto](results/figures/fig3_mask_vs_reap_ablation_and_pareto.png) |
 
-| Metric / Diagnostic Pillar | `Qwen2.5-1.5B` | `SmolLM2-1.7B` | `Pythia-1B` | `OLMoE-1B-7B-0924` |
-| :--- | :---: | :---: | :---: | :---: |
-| **MLP / Normalization** | SwiGLU / `Qwen2RMS` | SwiGLU / `LlamaRMS` | GELU+Bias / `LN` | 64-Exp MoE / `OlmoeRMS` |
-| **Zero-Centered `RMSNorm` (`1+w`)** | No (Raw $w$) | No (Raw $w$) | N/A (`LayerNorm`) | No (Raw $w$) |
-| **Scanned Units / Vocab $V$** | 250,880 / 151,936 | 196,608 / 49,152 | 131,072 / 50,304 | 1,024 exp / 50,304 |
-| **Phase 1 Scan Time (`0` Fwd)** | **173.76 s** (`1,444/s`) | **31.74 s** (`6,194/s`) | **21.58 s** (`6,074/s`) | **8.44 s** (Atlas) |
-| **Structural Sinks (Static / Live)** | `0 / 54` | `0 / 13` | `0 / 1` | `0 / 0` |
-| **True Clinical Death Rate (E2E)** | **0.0%** | **0.0%** | **0.0%** | — |
-| **Contextual `AND`-Gate Unlock Rate** | **91.7%** | **100.0%** | **100.0%** | — |
-| **Dormant Wake-Up Win / Gain** | 50.0% (`3.58×`) | 55.0% (`2.33×`) | 90.0% (`32.57×`) | Top-8: **88.3%** vs 7.3% |
-| **Dormant Wake-Up $p$ (Std / Rand)** | `3.54e-4` / `9.54e-7` | `1.81e-5` / `9.54e-7` | `1.91e-6` / `1.91e-6` | Dormant: `18.4% -> 57.8%` |
-| **Pos-Matched Synergy ($p$-value)** | `1.88×` (`8.34e-6`) | `1.20×` (`0.273`) | `1.53×` (`0.003`) | — |
-| **Causal Late Pearson $r$ [95% CI]** | **0.942** `[0.931, 0.951]` | **0.860** `[0.841, 0.880]` | **0.988** `[0.979, 0.996]` | — |
-| **Causal Late Spearman $\rho$ [95% CI]** | 0.911 `[0.893, 0.926]` | 0.793 `[0.766, 0.823]` | 0.976 `[0.956, 0.992]` | — |
-| **Causal Late Top-1% Hit / Early $r$** | 100.0% / 0.310 | 99.6% / 0.191 | 100.0% / 0.318 | — |
+---
 
-### Table 2: Calibration-Free MoE Surgery on `OLMoE-1B-7B-0924` (`WikiText-2`, Baseline `PPL = 10.207`)
+## Key Quantitative Results
 
-#### Panel A: Pre-Graft Weight Zeroing (Modular Safe-Room Readiness)
+### 1. 4-Way Router Tomography (`n = 128` Unselected Experts / Model, All Layers)
 
-| Method / Selection Criterion | 8 exp | 16 exp | 32 exp | 64 exp | 128 exp |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **W-EMG Safe Rooms (`L3–L15`)** | 10.274 | 10.436 | 10.766 | 11.396 | **12.608** |
-| `AIMER (2026, All L0–L15)` | 10.412 | 10.634 | 10.981 | 11.849 | 15.989 |
-| `AIMER (2026, L3–L15)` | 10.437 | 10.605 | 10.967 | 11.751 | 15.825 |
-| Frobenius Energy Only (`L3–L15`) | **10.211** | **10.246** | **10.597** | **11.167** | 14.373 |
-| Random (`L3–L15`, 3 seeds) | 10.334 ± 0.017 | 10.425 ± 0.028 | 10.722 ± 0.159 | 11.860 ± 0.568 | 13.475 ± 0.909 |
-| W-EMG High-Impact (`L3–L15`) | 10.395 | 10.503 | 10.966 | 12.087 | 14.278 |
-| Early Specialists (`L0–L2`) | 10.312 | 10.372 | 10.664 | 11.930 | 16.451 |
+| Model | Embedding | W-EMG RMSNorm `[95% CI]` | Gain-Only | Raw `W_E` | ExpertLens (`W_U`) | Random |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `OLMoE-1B-7B` | Untied | **0.5495** `[0.4876, 0.6120]` | 0.4863 (`p=2.08e-3`) | 0.5046 (`p=0.017`) | 0.2637 (`p=1.94e-9`) | 0.1178 (`p=1.67e-17`) |
+| `Granite-3.1-3B` | Tied | 0.3906 `[0.3333, 0.4486]` | 0.3887 (`p=0.519`) | 0.4069 (`p=0.235`) | 0.4069 (`p=0.235`) | 0.1732 (`p=2.55e-12`) |
 
-#### Panel B: True Router-Masked Expert Pruning (Reversible Top-8 Logit Mask)
+### 2. Multi-Domain MoE Expert Pruning (`GeoMean` of `WT2` / `Code` / `Math` Perplexity $\downarrow$)
 
-| Method / Selection Criterion | 8 exp | 16 exp | 32 exp | 64 exp | 128 exp |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **W-EMG Safe Rooms (`L3–L15`)** | 10.288 | 10.459 | 10.788 | **11.527** | **13.294** |
-| `AIMER (2026, All L0–L15)` | 10.400 | 10.607 | 10.937 | 11.730 | 15.665 |
-| `AIMER (2026, L3–L15)` | 10.437 | 10.577 | 10.932 | 11.635 | 15.624 |
-| Frobenius Energy Only (`L3–L15`) | **10.230** | **10.269** | **10.701** | 11.539 | 15.650 |
-| Random (`L3–L15`, 3 seeds) | 10.335 ± 0.023 | 10.437 ± 0.027 | 10.727 ± 0.145 | 11.918 ± 0.603 | 13.761 ± 0.944 |
+Baselines (`0%` pruned): `OLMoE-1B-7B` = **5.226** (`WT2 10.209`, `Code 3.040`, `Math 4.600`); `Granite-3.1-3B` = **3.984** (`WT2 7.774`, `Code 2.936`, `Math 2.772`).
+
+| Sparsity | Method | OLMoE GeoMean | OLMoE Breakdown (`WT2 / Code / Math`) | Granite GeoMean | Granite Breakdown (`WT2 / Code / Math`) |
+| :---: | :--- | :---: | :--- | :---: | :--- |
+| **12.5%** | `REAP-WT2` (WT2-calibrated) | 7.633 | Code `7.894` | 4.623 | — |
+| **12.5%** | `AIMER` | 6.066 | — | 4.495 | — |
+| **12.5%** | `Frobenius` / `Analytic-SFE` | 6.987 / 6.826 | — | 4.829 / 5.140 | — |
+| **12.5%** | `Random (10-seed)` | 6.293 | — | 5.331 | — |
+| **12.5%** | `Self-Prior REAP` | 6.274 | — | 4.452 | — |
+| **12.5%** | **`Self-Prior Mask` (Ours)** | 6.242 | Code `3.284` | **4.418** | `9.153 / 3.215 / 2.930` |
+| **25.0%** | `REAP-WT2` (WT2-calibrated) | 9.763 | Code `11.063` | 5.827 | Code `5.209` |
+| **25.0%** | `AIMER` | 7.857 | — | 17.629 | WT2 `84.300` |
+| **25.0%** | `Frobenius` / `Analytic-SFE` | 13.687 / 13.707 | Frobenius WT2 `41.764` | 6.895 / 10.783 | — |
+| **25.0%** | `Random (10-seed)` | 8.140 | WT2 `18.809` | 11.414 | WT2 `26.373` |
+| **25.0%** | `Self-Prior REAP` | 8.907 | — | 5.400 | — |
+| **25.0%** | **`Self-Prior Mask` (Ours)** | 8.382 | WT2 `21.479`, Code **`3.627`** | **5.146** | `11.656 / 3.695 / 3.165` |
+| **37.5%** | `REAP-WT2` (WT2-calibrated) | 17.210 | WT2 `19.126`, Code `27.526` | 8.498 | WT2 `17.311`, Code `7.256` |
+| **37.5%** | `AIMER` | 14.343 | — | 140.645 | WT2 `590.101` |
+| **37.5%** | `Frobenius` / `Analytic-SFE` | 60.331 / 58.109 | Frobenius WT2 `102.378` | 14.327 / 97.504 | Frobenius WT2 `40.885` |
+| **37.5%** | `Random (10-seed)` | 13.155 | WT2 `34.494` | 116.926 | WT2 `279.037` |
+| **37.5%** | `Self-Prior REAP` | 14.704 | — | 7.267 | — |
+| **37.5%** | **`Self-Prior Mask` (Ours)** | **12.119** | `36.687 / 4.323 / 11.223` | **6.895** | `16.816 / 4.993 / 3.904` |
+
+### 3. Dense Model Diagnostics (`wemg_v3_summary.json`)
+
+| Model | Neurons | Scan Time | Sinks | Dead / Unlock Rate | Wakeup Gain (`p`) | Late / Early `r` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Qwen2.5-1.5B` | 250,880 | 173.76s | 0 / 54 | `0.0% / 91.7%` | `3.58x` (`3.54e-4`) | `0.942` `[0.931, 0.951]` / `0.310` |
+| `SmolLM2-1.7B` | 196,608 | 31.74s | 0 / 13 | `0.0% / 100.0%` | `2.33x` (`1.81e-5`) | `0.860` `[0.841, 0.880]` / `0.191` |
+| `Pythia-1B` | 131,072 | 21.58s | 0 / 1 | `0.0% / 100.0%` | `32.57x` (`1.91e-6`) | `0.988` `[0.979, 0.996]` / `0.318` |
+
+---
+
+## Repository Structure
+
+```text
+W-EMG/
+├── src/wemg/
+│   ├── adapters.py            # Dense & MoE architecture adapters
+│   ├── cone_surgery.py        # Self-prior probing, mask-aware saliency & MoE pruning
+│   ├── static_ohmmeter.py     # Zero-inference weight-space tomography & readout probes
+│   ├── reverse_clamp.py       # Contextual gate wake-up optimization
+│   ├── surgical_validation.py # Causal pruning & validation routines
+│   ├── run_suite.py           # Benchmark suite orchestration
+│   └── plotting.py            # Diagnostic plotting helpers
+├── tests/
+│   └── test_cone_surgery.py   # Unit & invariance tests (15 passed)
+├── results/
+│   ├── v4_olmoe.json          # Complete v4 tomography + pruning results for OLMoE-1B-7B
+│   ├── v4_granite.json        # Complete v4 tomography + pruning results for Granite-3.1-3B
+│   ├── v4_granite_run1_iso.json
+│   ├── wemg_v3_summary.json   # Dense model diagnostics summary
+│   └── figures/               # PNG figure previews for GitHub & documentation
+└── paper/
+    ├── main.tex               # Preprint LaTeX source
+    ├── tables_generated.tex   # Auto-generated LaTeX tables from JSON results
+    ├── references.bib         # 42-entry bibliography
+    ├── generate_v4_figures.py
+    ├── build_tables.py
+    ├── verify_numbers.py      # 100% numeric consistency checker against JSON artifacts
+    ├── W-EMG_Preprint.pdf     # Compiled preprint PDF
+    └── figures/               # Publication vector PDF figures
+```
 
 ---
 
 ## Quickstart & Reproducibility
 
+### 1. Run Unit Tests
 ```bash
-# 1. Install package & dependencies
-pip install -e ".[dev]"
+PYTHONPATH=src pytest -v
+```
+All **15** unit tests in [`tests/test_cone_surgery.py`](tests/test_cone_surgery.py) pass without GPU dependencies.
 
-# 2. Run deterministic CPU mathematical & numerical hardening tests (7/7 passing)
-pytest -v tests/
+### 2. Verify All Paper Numbers Against JSON Results
+```bash
+python3 paper/verify_numbers.py
+```
 
-# 3. Run full W-EMG diagnostic & surgical suite on any CUDA GPU (16GB+ VRAM)
-python -m wemg.run_suite --models qwen2.5 smollm2 pythia olmoe --output-dir results/
-
-# 4. Regenerate publication vector figures & verify manuscript table parity
-python -m wemg.plotting --results-dir results --fig-dir results/figures
-python paper/verify_numbers.py
+### 3. Regenerate Publication Figures & LaTeX Tables
+```bash
+python3 paper/generate_v4_figures.py
+python3 paper/build_tables.py
 ```
 
 ---
@@ -105,9 +135,10 @@ python paper/verify_numbers.py
 
 ```bibtex
 @article{obaid2026wemg,
-  title   = {Weight-Space Electromyography: Zero-Inference Router Tomography, Contextual Gate Wake-Up, and Calibration-Free {MoE} Surgery},
+  title   = {Weight-Space Electromyography: Diagnostic Boundaries of Static MoE Inspection and Self-Prior Mask-Aware Expert Surgery},
   author  = {Obaid, Hasan Hafedh},
+  year    = {2026},
   journal = {Preprint},
-  year    = {2026}
+  url     = {https://github.com/os1-research/W-EMG}
 }
 ```

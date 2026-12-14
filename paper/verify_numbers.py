@@ -1,16 +1,37 @@
-"""Automated verification asserting all manuscript table numbers match wemg_v3_summary.json."""
+"""Automated verification asserting all W-EMG v4 manuscript tables & claims match verified JSON outputs."""
 
 from __future__ import annotations
 
 import json
-import re
+import math
 from pathlib import Path
 
-
 PAPER_DIR = Path(__file__).resolve().parent
-SUMMARY_PATH = PAPER_DIR.parent / "results" / "wemg_v3_summary.json"
+RESULTS_DIR = PAPER_DIR.parent / "results"
 TABLES_PATH = PAPER_DIR / "tables_generated.tex"
 MAIN_PATH = PAPER_DIR / "main.tex"
+
+ADDITIONAL_BIB_KEYS = [
+    "marsili2026expertlens",
+    "li2026crosslayer",
+    "ali2026replacement",
+    "fel2025rabbit",
+    "gurnee2024universal",
+    "openinterp2026dead",
+    "gurarieh2025features",
+    "thompson2024dreaming",
+    "yona2025repetition",
+    "gurnee2026workspace",
+    "ghana2026lens",
+    "sun2026spike",
+    "ternovtsii2026geometric",
+    "wang2025badmoe",
+    "ahrac2026coupling",
+]
+
+
+def _geomean(p: dict[str, float]) -> float:
+    return math.exp((math.log(p["wikitext2"]) + math.log(p["code_python"]) + math.log(p["math_gsm8k"])) / 3.0)
 
 
 def _extract_command_block(tex: str, cmd: str) -> str:
@@ -18,79 +39,97 @@ def _extract_command_block(tex: str, cmd: str) -> str:
     idx = tex.find(marker)
     assert idx != -1, f"Missing LaTeX macro \\{cmd} in {TABLES_PATH}"
     rest = tex[idx + len(marker) :]
-    end_marker = "\n}"
-    end_idx = rest.find(end_marker)
+    end_idx = rest.find("\n}")
     assert end_idx != -1, f"Unterminated macro \\{cmd}"
     return rest[:end_idx]
 
 
 def _must_contain(block: str, needle: str, ctx: str) -> None:
-    assert needle in block, f"[{ctx}] Expected exact token/value '{needle}' not found!"
+    assert needle in block, f"[{ctx}] Expected exact string '{needle}' not found!"
 
 
 def main() -> None:
-    summary = json.loads(SUMMARY_PATH.read_text(encoding="utf-8"))["models"]
-    tables_tex = TABLES_PATH.read_text(encoding="utf-8")
-    main_tex = MAIN_PATH.read_text(encoding="utf-8") if MAIN_PATH.exists() else ""
+    olmoe = json.loads((RESULTS_DIR / "v4_olmoe.json").read_text(encoding="utf-8"))
+    granite = json.loads((RESULTS_DIR / "v4_granite.json").read_text(encoding="utf-8"))
+    granite_iso = json.loads((RESULTS_DIR / "v4_granite_run1_iso.json").read_text(encoding="utf-8"))
+    v3 = json.loads((RESULTS_DIR / "wemg_v3_summary.json").read_text(encoding="utf-8"))["models"]
 
-    # 1. Zero broken replacement glyphs anywhere in LaTeX sources
+    tables_tex = TABLES_PATH.read_text(encoding="utf-8")
+    main_tex = MAIN_PATH.read_text(encoding="utf-8")
+
+    # 1. Pure ASCII and zero broken replacement glyphs
     for name, content in [("tables_generated.tex", tables_tex), ("main.tex", main_tex)]:
         assert "\ufffd" not in content, f"Found U+FFFD replacement glyph in {name}"
         non_ascii = [ch for ch in content if ord(ch) >= 128]
         assert not non_ascii, f"Found non-ASCII chars in {name}: {non_ascii[:10]}"
 
-    # 2. Verify Table 1 (Master Cross-Family Overview)
-    t1 = _extract_command_block(tables_tex, "wemgTableOne")
-    for k in ["qwen2.5", "smollm2", "pythia"]:
-        d = summary[k]
-        _must_contain(t1, f"{d['total_neurons']:,}", f"T1.{k}.neurons")
-        _must_contain(t1, f"{d['phase1_scan_seconds']:.2f}", f"T1.{k}.scan_s")
-        _must_contain(t1, f"0 / {d['structural_sinks']['live_sink_count']}", f"T1.{k}.sinks")
-        _must_contain(t1, f"{d['phase2_and_gate']['true_clinical_death_rate']*100:.1f}\\%", f"T1.{k}.death")
-        _must_contain(t1, f"{d['phase2_and_gate']['contextual_and_unlock_rate']*100:.1f}\\%", f"T1.{k}.unlock")
-        _must_contain(t1, f"{d['phase2_wakeup']['dormant_median_wakeup_ratio']:.2f}", f"T1.{k}.wake_ratio")
-        _must_contain(t1, f"{d['phase3_causal_late']['mean_vocab_pearson_r']:.3f}", f"T1.{k}.late_r")
-        _must_contain(t1, f"{d['phase3_causal_late']['mean_vocab_spearman_rho']:.3f}", f"T1.{k}.late_rho")
-        _must_contain(t1, f"{d['phase3_causal_early']['mean_vocab_pearson_r']:.3f}", f"T1.{k}.early_r")
-        ci = d["phase3_causal_late"]["mean_vocab_pearson_r_ci95"]
-        _must_contain(t1, f"[{ci[0]:.3f}, {ci[1]:.3f}]", f"T1.{k}.late_ci")
+    # 2. Verify Table Tomography
+    t_tomo = _extract_command_block(tables_tex, "wemgTableTomography")
+    for m_name, d in [("olmoe", olmoe), ("granite", granite)]:
+        for k, st in d["tomography_4way"]["methods"].items():
+            _must_contain(t_tomo, f"{st['mean']:.4f}", f"Tomography.{m_name}.{k}.mean")
+            ci = st["ci95"]
+            _must_contain(t_tomo, f"[{ci[0]:.4f}, {ci[1]:.4f}]", f"Tomography.{m_name}.{k}.ci")
 
-    ol = summary["olmoe"]
-    _must_contain(t1, f"{ol['phase1_moe_atlas']['scan_seconds']:.2f}", "T1.olmoe.scan_s")
-    _must_contain(t1, f"{ol['phase3_moe_routing']['mean_specialist_hit_trigger']*100:.1f}\\%", "T1.olmoe.top8")
-    _must_contain(t1, f"{ol['phase3_moe_routing']['mean_specialist_hit_random']*100:.1f}\\%", "T1.olmoe.rand8")
-    _must_contain(t1, f"{ol['phase3_moe_routing']['mean_dormant_hit_english']*100:.1f}\\%", "T1.olmoe.dorm_eng")
-    _must_contain(t1, f"{ol['phase3_moe_routing']['mean_dormant_hit_trigger']*100:.1f}\\%", "T1.olmoe.dorm_trig")
+    # 3. Verify Table Main Pruning
+    t_main = _extract_command_block(tables_tex, "wemgTableMainPruning")
+    for m_name, d in [("olmoe", olmoe), ("granite", granite)]:
+        b = d["v4_benchmark"]
+        for sp_idx, _ in enumerate(b["sparsity_pcts"]):
+            for mk in (
+                "reap_wikitext_cal_mask",
+                "aimer_corrected_mask",
+                "frobenius_mask",
+                "wemg_analytic_sfe_mask",
+                "wemg_vocab_cone_mask",
+                "random_10seeds_mask",
+                "wemg_self_prior_reap_mask",
+                "wemg_self_prior_mask",
+            ):
+                p = b["methods"][mk][sp_idx]["ppl"]
+                _must_contain(t_main, f"{p['wikitext2']:.3f}", f"Main.{m_name}.{mk}.wt2.{sp_idx}")
+                _must_contain(t_main, f"{p['code_python']:.3f}", f"Main.{m_name}.{mk}.code.{sp_idx}")
+                _must_contain(t_main, f"{_geomean(p):.3f}", f"Main.{m_name}.{mk}.gm.{sp_idx}")
 
-    # 3. Verify Table 2 (OLMoE Pre-Graft Zeroing & Router-Masked Pruning vs AIMER 2026)
-    t2 = _extract_command_block(tables_tex, "wemgTableTwo")
-    gr = ol["phase3_moe_grafting"]
-    _must_contain(t2, f"{gr['baseline_ppl']:.3f}", "T2.baseline")
-    for regime_name, regime_dict in [("zeroing", gr["curves"]), ("masked", gr["router_pruned_curves"])]:
-        for cname, pts in regime_dict.items():
-            for pt in pts:
-                _must_contain(t2, f"{pt['ppl']:.3f}", f"T2.{regime_name}.{cname}.{pt['num_experts']}")
+    # 4. Verify Table LOO Audit
+    t_loo = _extract_command_block(tables_tex, "wemgTableLooAudit")
+    for m_name, d in [("olmoe", olmoe), ("granite", granite)]:
+        ov = d["loo_loss_audit"]["overall"]
+        for sk in ("self_prior_reap", "analytic_sfe", "own_cone_sfe", "cone_vocab_embed", "frobenius", "aimer_prune_inv"):
+            _must_contain(t_loo, f"{ov['mean_within_layer_spearman_' + sk]:+.3f}", f"LOO.{m_name}.{sk}.within")
+            _must_contain(t_loo, f"{ov['pooled_spearman_' + sk]:+.3f}", f"LOO.{m_name}.{sk}.pooled")
 
-    # 4. Verify Table 3 (Dense WikiText-2 Surgical Pruning)
-    t3 = _extract_command_block(tables_tex, "wemgTableThree")
-    for k in ["qwen2.5", "smollm2", "pythia"]:
-        pr = summary[k]["phase3_pruning"]
-        _must_contain(t3, f"{pr['baseline_ppl']:.3f}", f"T3.{k}.baseline")
-        for cname, pts in pr["curves"].items():
-            for pt in pts:
-                _must_contain(t3, f"{pt['ppl']:.2f}", f"T3.{k}.{cname}.{pt['sparsity']}")
+    # 5. Verify Table Dense Summary
+    t_dense = _extract_command_block(tables_tex, "wemgTableDenseSummary")
+    for k in ("qwen2.5", "smollm2", "pythia"):
+        dk = v3[k]
+        _must_contain(t_dense, f"{dk['total_neurons']:,}", f"Dense.{k}.neurons")
+        _must_contain(t_dense, f"{dk['phase3_causal_late']['mean_vocab_pearson_r']:.3f}", f"Dense.{k}.late_r")
 
-    # 5. Verify core claims in main.tex if present
-    if main_tex:
-        _must_contain(main_tex, "arXiv:2604.06005", "main.ROTATE")
-        _must_contain(main_tex, "8.44", "main.olmoe_scan")
-        _must_contain(main_tex, "88.3", "main.olmoe_hit")
-        _must_contain(main_tex, "13.294", "main.olmoe_128_masked")
-        _must_contain(main_tex, "15.665", "main.aimer_128_masked")
-        _must_contain(main_tex, "0.79788", "main.aimer_gauss")
-        assert "2605.31518" not in main_tex, "Forbidden arXiv:2605.31518 mis-citation detected!"
+    # 6. Verify Table Appendix Full Ablation (including negative Schur ablation)
+    t_app = _extract_command_block(tables_tex, "wemgTableFullAblation")
+    for mk in ("wemg_uncond_sfe_mask", "wemg_uncond_gram_mask", "wemg_own_cone_sfe_mask"):
+        for sp_idx in range(3):
+            _must_contain(t_app, f"{_geomean(olmoe['v4_benchmark']['methods'][mk][sp_idx]['ppl']):.3f}", f"App.olmoe.{mk}.{sp_idx}")
+            _must_contain(t_app, f"{_geomean(granite['v4_benchmark']['methods'][mk][sp_idx]['ppl']):.3f}", f"App.granite.{mk}.{sp_idx}")
+    for mk in ("cone_mask", "cone_mask_schur"):
+        for sp_idx in range(3):
+            _must_contain(t_app, f"{_geomean(granite_iso['v4_benchmark']['methods'][mk][sp_idx]['ppl']):.3f}", f"App.iso.{mk}.{sp_idx}")
 
-    print("ALL VERIFICATION CHECKS PASSED: 100% exact match with results/wemg_v3_summary.json and 0 encoding issues.")
+    # 7. Verify main.tex key claims, forbidden mis-citation, and all 15 additional reviewer references
+    _must_contain(main_tex, "0.5495", "main.olmoe_tomo")
+    _must_contain(main_tex, "0.3906", "main.granite_tomo")
+    _must_contain(main_tex, "6.895", "main.granite_sp_375_gm")
+    _must_contain(main_tex, "16.816", "main.granite_sp_375_wt2")
+    _must_contain(main_tex, "12.119", "main.olmoe_sp_375_gm")
+    _must_contain(main_tex, "4.323", "main.olmoe_sp_375_code")
+    _must_contain(main_tex, "0.79788", "main.aimer_gauss")
+    assert "2605.31518" not in main_tex, "Forbidden mis-citation arXiv:2605.31518 detected!"
+
+    for bib_key in ADDITIONAL_BIB_KEYS:
+        assert bib_key in main_tex, f"Reviewer reference '{bib_key}' is missing from main.tex!"
+
+    print("ALL VERIFICATION CHECKS PASSED: 100% match across v4_olmoe.json, v4_granite.json, v4_granite_run1_iso.json, wemg_v3_summary.json + all 15 reviewer refs cited!")
 
 
 if __name__ == "__main__":

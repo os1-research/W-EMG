@@ -44,6 +44,64 @@ def build_valid_vocab_mask(tokenizer: Any, vocab_size: int) -> torch.Tensor:
     return mask
 
 
+def _lookup_hf_weights_map(mod: nn.Module, attr: str) -> torch.Tensor | None:
+    """Resolve an offloaded parameter tensor from accelerate's _hf_hook.weights_map when param is on meta."""
+    hook = getattr(mod, "_hf_hook", None)
+    if hook is None:
+        return None
+    hooks = getattr(hook, "hooks", [hook])
+    for h in hooks:
+        wmap = getattr(h, "weights_map", None)
+        if wmap is None:
+            continue
+        try:
+            if attr in wmap:
+                t = wmap[attr]
+                if isinstance(t, torch.Tensor) and t.device.type != "meta":
+                    return t
+        except Exception:
+            pass
+        if hasattr(wmap, "keys"):
+            try:
+                suffix = f".{attr}"
+                for k in wmap.keys():
+                    if k == attr or k.endswith(suffix):
+                        t = wmap[k]
+                        if isinstance(t, torch.Tensor) and t.device.type != "meta":
+                            return t
+            except Exception:
+                pass
+    return None
+
+
+def _materialize_param(mod: nn.Module, attr: str = "weight", required: bool = True) -> torch.Tensor | None:
+    """Return a detached non-meta tensor for `mod.<attr>`, reading accelerate CPU offload maps if needed."""
+    t = getattr(mod, attr, None)
+    if t is None:
+        if not required:
+            return None
+        raise RuntimeError(f"Module {type(mod).__name__} has no attribute {attr!r}")
+    if isinstance(t, torch.Tensor) and t.device.type != "meta":
+        return t.detach()
+    offloaded = _lookup_hf_weights_map(mod, attr)
+    if offloaded is not None:
+        return offloaded.detach()
+    if not required:
+        return None
+    raise RuntimeError(f"Parameter {type(mod).__name__}.{attr} is on meta device and not found in _hf_hook.weights_map")
+
+
+def _materialize_param_mutable(mod: nn.Module, attr: str = "weight") -> torch.Tensor:
+    """Return the underlying mutable backing tensor for `mod.<attr>` (supports accelerate CPU offload)."""
+    t = getattr(mod, attr, None)
+    if t is not None and t.device.type != "meta":
+        return t.data
+    offloaded = _lookup_hf_weights_map(mod, attr)
+    if offloaded is not None:
+        return offloaded
+    raise RuntimeError(f"Mutable parameter {type(mod).__name__}.{attr} is on meta device with no backing weights_map")
+
+
 def detect_zero_centered_rmsnorm(norm_module: nn.Module) -> tuple[bool, str]:
     """Classify norm module as ('layernorm' | 'rmsnorm') and detect (1 + w) zero-centered RMSNorm."""
     cls_name = type(norm_module).__name__.lower()
@@ -74,8 +132,9 @@ def detect_zero_centered_rmsnorm(norm_module: nn.Module) -> tuple[bool, str]:
             pass
 
     if not is_zc and hasattr(norm_module, "weight") and norm_module.weight is not None:
-        w = norm_module.weight.detach().float()
-        if w.numel() > 0:
+        w_t = _materialize_param(norm_module, "weight", required=False)
+        if w_t is not None and w_t.numel() > 0:
+            w = w_t.float()
             w_mean = float(w.mean().item())
             w_std = float(w.std().item()) if w.numel() > 1 else 0.0
             if abs(w_mean) < 0.15 and w_std < 0.5:
@@ -91,7 +150,7 @@ def detect_zero_centered_rmsnorm(norm_module: nn.Module) -> tuple[bool, str]:
 def effective_norm_gain(norm_module: nn.Module) -> torch.Tensor:
     """Return effective multiplicative gain vector gamma_eff (with 1 + w for zero-centered RMSNorm)."""
     is_zc, kind = detect_zero_centered_rmsnorm(norm_module)
-    w = norm_module.weight.detach().float()
+    w = _materialize_param(norm_module, "weight").float()
     if kind == "rmsnorm" and is_zc:
         return 1.0 + w
     return w
@@ -157,50 +216,87 @@ class ModelAdapter:
         self.num_layers = len(self._layers)
         self.hidden_size = int(self.config.hidden_size)
         self.vocab_size = int(self._lm_head.weight.shape[0])
+        self._mod_to_name: dict[nn.Module, str] = {m: n for n, m in model.named_modules()}
 
-        mlp0 = self._layers[0].mlp
-        if hasattr(mlp0, "experts") and hasattr(mlp0, "gate"):
+        mlp0 = self._get_moe_block(0)
+        if hasattr(mlp0, "experts") and (hasattr(mlp0, "gate") or hasattr(mlp0, "router")):
             self.arch_type = "moe_swiglu"
             exp0 = mlp0.experts
+            router0 = self._get_moe_router(0)
             if hasattr(self.config, "num_experts"):
                 self.num_experts = int(self.config.num_experts)
+            elif hasattr(self.config, "num_local_experts"):
+                self.num_experts = int(self.config.num_local_experts)
             elif hasattr(exp0, "num_experts"):
                 self.num_experts = int(exp0.num_experts)
             elif isinstance(exp0, nn.ModuleList):
                 self.num_experts = len(exp0)
             else:
-                self.num_experts = int(mlp0.gate.weight.shape[0])
+                self.num_experts = int(router0.weight.shape[0])
             self.top_k = int(getattr(self.config, "num_experts_per_tok", 8))
+            if hasattr(self.config, "norm_topk_prob") and self.config.norm_topk_prob is not None:
+                self.norm_topk_prob = bool(self.config.norm_topk_prob)
+            else:
+                self.norm_topk_prob = "granite" in self.arch_class.lower()
+
             if hasattr(self.config, "intermediate_size"):
                 self.intermediate_size = int(self.config.intermediate_size)
             elif isinstance(exp0, nn.ModuleList):
                 self.intermediate_size = int(exp0[0].down_proj.weight.shape[1])
+            elif hasattr(exp0, "intermediate_dim"):
+                self.intermediate_size = int(exp0.intermediate_dim)
             elif hasattr(exp0, "down_proj"):
                 sh = exp0.down_proj.shape
                 self.intermediate_size = int(sh[1] if sh[2] == self.hidden_size else sh[2])
             else:
-                self.intermediate_size = int(exp0.intermediate_dim)
+                raise ValueError(f"Cannot infer intermediate_size for {type(exp0).__name__}")
         elif hasattr(mlp0, "gate_proj") and hasattr(mlp0, "up_proj") and hasattr(mlp0, "down_proj"):
             self.arch_type = "swiglu"
             self.num_experts = 0
             self.top_k = 0
+            self.norm_topk_prob = False
             self.intermediate_size = int(mlp0.down_proj.weight.shape[1])
         elif hasattr(mlp0, "dense_h_to_4h") and hasattr(mlp0, "dense_4h_to_h"):
             self.arch_type = "gelu"
             self.num_experts = 0
             self.top_k = 0
+            self.norm_topk_prob = False
             self.intermediate_size = int(mlp0.dense_4h_to_h.weight.shape[1])
         else:
             raise ValueError(f"Unsupported MLP module in {self.arch_class}: {type(mlp0).__name__}")
 
         self.valid_vocab_mask = build_valid_vocab_mask(tokenizer, self.vocab_size)
 
+    def _resolve_param(self, mod: nn.Module, attr: str = "weight", required: bool = True) -> torch.Tensor | None:
+        t = _materialize_param(mod, attr, required=False)
+        if t is not None:
+            return t
+        # Fallback if accelerate attached AlignDevicesHook to an ancestor block rather than leaf module
+        mod_map = getattr(self, "_mod_to_name", None)
+        root = getattr(self, "model", None)
+        if mod_map and root is not None and mod in mod_map:
+            full_key = f"{mod_map[mod]}.{attr}" if mod_map[mod] else attr
+            for m_name, ancestor in root.named_modules():
+                hook = getattr(ancestor, "_hf_hook", None)
+                if hook is None:
+                    continue
+                rel = full_key[len(m_name) + 1 :] if m_name and full_key.startswith(m_name + ".") else None
+                for key_try in ([rel, full_key] if rel else [full_key]):
+                    res = _lookup_hf_weights_map(ancestor, key_try)
+                    if res is not None:
+                        return res
+        if not required:
+            return None
+        raise RuntimeError(f"Cannot materialize {type(mod).__name__}.{attr} from meta tensor")
+
     def _to_norm_spec(self, mod: nn.Module) -> NormSpec:
         is_zc, kind = detect_zero_centered_rmsnorm(mod)
         eps = float(getattr(mod, "variance_epsilon", getattr(mod, "eps", 1e-6)))
-        eff_w = effective_norm_gain(mod)
-        raw_mean = float(mod.weight.detach().float().mean().item()) if getattr(mod, "weight", None) is not None else 1.0
-        bias = mod.bias.detach().float() if (kind == "layernorm" and getattr(mod, "bias", None) is not None) else None
+        w_raw = self._resolve_param(mod, "weight")
+        eff_w = (1.0 + w_raw.float()) if (kind == "rmsnorm" and is_zc) else w_raw.float()
+        raw_mean = float(w_raw.float().mean().item())
+        b_raw = self._resolve_param(mod, "bias", required=False) if kind == "layernorm" else None
+        bias = b_raw.float() if b_raw is not None else None
         return NormSpec(
             kind=kind,
             weight=eff_w,
@@ -211,22 +307,22 @@ class ModelAdapter:
         )
 
     def get_W_E(self, device: torch.device | None = None, dtype: torch.dtype = torch.float32) -> torch.Tensor:
-        w = self._embed.weight.detach()[: self.vocab_size]
+        w = self._resolve_param(self._embed, "weight")[: self.vocab_size]
         if device is not None:
             w = w.to(device=device)
         return w.to(dtype=dtype)
 
     def get_W_U(self, device: torch.device | None = None, dtype: torch.dtype = torch.float32) -> torch.Tensor:
-        w = self._lm_head.weight.detach()[: self.vocab_size]
+        w = self._resolve_param(self._lm_head, "weight")[: self.vocab_size]
         if device is not None:
             w = w.to(device=device)
         return w.to(dtype=dtype)
 
     def get_lm_head_bias(self, device: torch.device | None = None, dtype: torch.dtype = torch.float32) -> torch.Tensor | None:
-        b = getattr(self._lm_head, "bias", None)
-        if b is None:
+        bt = self._resolve_param(self._lm_head, "bias", required=False)
+        if bt is None:
             return None
-        bt = b.detach()[: self.vocab_size]
+        bt = bt[: self.vocab_size]
         if device is not None:
             bt = bt.to(device=device)
         return bt.to(dtype=dtype)
@@ -264,16 +360,16 @@ class ModelAdapter:
         mlp = self._layers[layer_idx].mlp
         if self.arch_type == "swiglu":
             out = {
-                "W_gate": mlp.gate_proj.weight.detach(),
-                "W_up": mlp.up_proj.weight.detach(),
-                "W_down": mlp.down_proj.weight.detach(),
+                "W_gate": self._resolve_param(mlp.gate_proj, "weight"),
+                "W_up": self._resolve_param(mlp.up_proj, "weight"),
+                "W_down": self._resolve_param(mlp.down_proj, "weight"),
             }
         elif self.arch_type == "gelu":
             out = {
-                "W_in": mlp.dense_h_to_4h.weight.detach(),
-                "b_in": mlp.dense_h_to_4h.bias.detach(),
-                "W_out": mlp.dense_4h_to_h.weight.detach(),
-                "b_out": mlp.dense_4h_to_h.bias.detach(),
+                "W_in": self._resolve_param(mlp.dense_h_to_4h, "weight"),
+                "b_in": self._resolve_param(mlp.dense_h_to_4h, "bias"),
+                "W_out": self._resolve_param(mlp.dense_4h_to_h, "weight"),
+                "b_out": self._resolve_param(mlp.dense_4h_to_h, "bias"),
             }
         else:
             raise ValueError("Use get_moe_router_weight / iter_expert_weights for MoE")
@@ -283,8 +379,20 @@ class ModelAdapter:
             out = {k: v.to(dtype=dtype) for k, v in out.items()}
         return out
 
+    def _get_moe_block(self, layer_idx: int) -> nn.Module:
+        layer = self._layers[layer_idx]
+        if hasattr(layer, "block_sparse_moe"):
+            return layer.block_sparse_moe
+        return layer.mlp
+
+    def _get_moe_router(self, layer_idx: int) -> nn.Module:
+        moe = self._get_moe_block(layer_idx)
+        if hasattr(moe, "router"):
+            return moe.router
+        return moe.gate
+
     def get_moe_router_weight(self, layer_idx: int, device: torch.device | None = None, dtype: torch.dtype = torch.float32) -> torch.Tensor:
-        w = self._layers[layer_idx].mlp.gate.weight.detach()
+        w = self._resolve_param(self._get_moe_router(layer_idx), "weight")
         if device is not None:
             w = w.to(device=device)
         return w.to(dtype=dtype)
@@ -293,20 +401,20 @@ class ModelAdapter:
         self, layer_idx: int, device: torch.device | None = None, dtype: torch.dtype = torch.float32
     ) -> Iterator[tuple[int, torch.Tensor, torch.Tensor, torch.Tensor]]:
         """Yield (expert_idx, W_gate [I, d], W_up [I, d], W_down [d, I]) handling unfused & fused formats."""
-        experts = self._layers[layer_idx].mlp.experts
+        experts = self._get_moe_block(layer_idx).experts
         if isinstance(experts, nn.ModuleList):
             for e_idx, exp in enumerate(experts):
-                wg = exp.gate_proj.weight.detach()
-                wu = exp.up_proj.weight.detach()
-                wd = exp.down_proj.weight.detach()
+                wg = self._resolve_param(exp.gate_proj, "weight")
+                wu = self._resolve_param(exp.up_proj, "weight")
+                wd = self._resolve_param(exp.down_proj, "weight")
                 if device is not None:
                     wg, wu, wd = wg.to(device=device), wu.to(device=device), wd.to(device=device)
                 yield e_idx, wg.to(dtype), wu.to(dtype), wd.to(dtype)
             return
 
         if hasattr(experts, "gate_up_proj") and hasattr(experts, "down_proj"):
-            gu = experts.gate_up_proj.detach()
-            dn = experts.down_proj.detach()
+            gu = self._resolve_param(experts, "gate_up_proj")
+            dn = self._resolve_param(experts, "down_proj")
             for e_idx in range(self.num_experts):
                 gu_e = gu[e_idx]
                 dn_e = dn[e_idx]
@@ -321,7 +429,9 @@ class ModelAdapter:
             return
 
         if hasattr(experts, "gate_proj") and hasattr(experts, "up_proj") and hasattr(experts, "down_proj"):
-            gp, up, dn = experts.gate_proj.detach(), experts.up_proj.detach(), experts.down_proj.detach()
+            gp = self._resolve_param(experts, "gate_proj")
+            up = self._resolve_param(experts, "up_proj")
+            dn = self._resolve_param(experts, "down_proj")
             for e_idx in range(self.num_experts):
                 wg, wu, dn_e = gp[e_idx], up[e_idx], dn[e_idx]
                 if wg.shape[0] == self.hidden_size and wg.shape[1] == self.intermediate_size:
@@ -336,6 +446,52 @@ class ModelAdapter:
             return
 
         raise ValueError(f"Unrecognized MoE experts container: {type(experts).__name__}")
+
+    def get_moe_expert_tensors(
+        self, layer_idx: int, device: torch.device | None = None, dtype: torch.dtype = torch.float32
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Return stacked (W_gate [E, I, d], W_up [E, I, d], W_down [E, d, I]) tensors."""
+        wgs, wus, wds = [], [], []
+        for _, wg, wu, wd in self.iter_expert_weights(layer_idx, device=device, dtype=dtype):
+            wgs.append(wg)
+            wus.append(wu)
+            wds.append(wd)
+        return torch.stack(wgs, dim=0), torch.stack(wus, dim=0), torch.stack(wds, dim=0)
+
+    def _expert_down_weight_ref(self, layer_idx: int, expert_idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return (backing_param, slice_view) for expert down_proj weight mutation."""
+        experts = self._get_moe_block(layer_idx).experts
+        if isinstance(experts, nn.ModuleList):
+            w = _materialize_param_mutable(experts[expert_idx].down_proj, "weight")
+            return w, w
+        dn = _materialize_param_mutable(experts, "down_proj")
+        return dn, dn[expert_idx]
+
+    @contextmanager
+    def apply_expert_modifications(
+        self,
+        zero_pairs: list[tuple[int, int]] | None = None,
+        scale_map: dict[tuple[int, int], float] | None = None,
+    ):
+        """Reversibly apply in-place expert down_proj zeroing and scalar Schur-absorption multipliers."""
+        zero_set = set((int(l), int(e)) for l, e in (zero_pairs or []))
+        scales = {(int(l), int(e)): float(m) for (l, e), m in (scale_map or {}).items()}
+        targets = sorted(zero_set | set(scales.keys()))
+        saved: dict[tuple[int, int], torch.Tensor] = {}
+        try:
+            for l_idx, e_idx in targets:
+                _, slice_v = self._expert_down_weight_ref(l_idx, e_idx)
+                saved[(l_idx, e_idx)] = slice_v.detach().cpu().clone()
+                if (l_idx, e_idx) in zero_set:
+                    slice_v.zero_()
+                elif (l_idx, e_idx) in scales:
+                    slice_v.mul_(scales[(l_idx, e_idx)])
+            yield
+        finally:
+            for (l_idx, e_idx), orig in saved.items():
+                _, slice_v = self._expert_down_weight_ref(l_idx, e_idx)
+                slice_v.copy_(orig.to(device=slice_v.device, dtype=slice_v.dtype))
+            saved.clear()
 
     def forward_to_layer_mlp(self, inputs_embeds: torch.Tensor, layer_idx: int) -> torch.Tensor:
         """Differentiably run layers[0..layer_idx] and return pre-down_proj activations [B, T, I]."""
@@ -400,30 +556,28 @@ class ModelAdapter:
         try:
             for l_idx, exp_list in by_layer.items():
                 unique_exp = sorted(set(exp_list))
-                gate = self._layers[l_idx].mlp.gate
-                idx_t = torch.tensor(unique_exp, device=gate.weight.device, dtype=torch.long)
+                gate = self._get_moe_router(l_idx)
+                idx_cpu = torch.tensor(unique_exp, dtype=torch.long)
 
                 if isinstance(gate, nn.Linear):
-                    def make_hook(idx_tensor: torch.Tensor):
+                    def make_hook(idx_t: torch.Tensor):
                         def fwd_hook(_mod, _inp, output):
                             out = output.clone()
-                            out[..., idx_tensor] = -1e4
+                            out[..., idx_t.to(output.device)] = -1e4
                             return out
                         return fwd_hook
 
-                    handles.append(gate.register_forward_hook(make_hook(idx_t)))
+                    handles.append(gate.register_forward_hook(make_hook(idx_cpu)))
                 else:
                     orig_fwd = gate.forward
                     patched_forwards.append((gate, orig_fwd))
 
-                    def make_patched_fwd(g_mod: nn.Module, orig_f: Any, idx_tensor: torch.Tensor):
-                        target_w = g_mod.weight
-
+                    def make_patched_fwd(g_mod: nn.Module, orig_f: Any, idx_t: torch.Tensor):
                         def wrapped_linear(inp: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor | None = None) -> torch.Tensor:
                             out = orig_linear(inp, weight, bias)
-                            if weight is target_w:
+                            if weight is getattr(g_mod, "weight", None):
                                 out = out.clone()
-                                out[..., idx_tensor] = -1e4
+                                out[..., idx_t.to(out.device)] = -1e4
                             return out
 
                         def patched_forward(*args, **kwargs):
@@ -432,7 +586,7 @@ class ModelAdapter:
 
                         return patched_forward
 
-                    gate.forward = make_patched_fwd(gate, orig_fwd, idx_t)
+                    gate.forward = make_patched_fwd(gate, orig_fwd, idx_cpu)
             yield
         finally:
             for h in handles:
@@ -477,8 +631,11 @@ class ModelAdapter:
             handle.remove()
 
     def run_device(self) -> torch.device:
-        """Device of embed_tokens (handles device_map='auto' cleanly)."""
-        return self._embed.weight.device
+        """Primary execution device (handles offloaded device_map='auto' cleanly)."""
+        w_dev = self._embed.weight.device
+        if w_dev.type != "meta":
+            return w_dev
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 def load_adapter(model_id: str, device: str = "cuda", offloaded_moe: bool = False) -> ModelAdapter:
@@ -489,12 +646,23 @@ def load_adapter(model_id: str, device: str = "cuda", offloaded_moe: bool = Fals
 
     dtype = torch.float16 if torch.cuda.is_available() else torch.bfloat16
     if offloaded_moe and torch.cuda.is_available():
-        model = AutoModelForCausalLM.from_pretrained(
-            model_id,
-            dtype=dtype,
-            device_map={"": 0},
-            low_cpu_mem_usage=True,
-        )
+        _, total_b = torch.cuda.mem_get_info(0)
+        # Fit Granite (~6.6GB) fully on T4; use hybrid GPU+CPU offload for 7B+ MoEs (e.g. OLMoE ~13.8GB) on 14.6GB T4
+        if total_b < int(18 * (1024**3)) and ("olmoe" in model_id.lower() or "7b" in model_id.lower()):
+            model = AutoModelForCausalLM.from_pretrained(
+                model_id,
+                dtype=dtype,
+                device_map="auto",
+                max_memory={0: "11000MiB", "cpu": "10GiB"},
+                low_cpu_mem_usage=True,
+            )
+        else:
+            model = AutoModelForCausalLM.from_pretrained(
+                model_id,
+                dtype=dtype,
+                device_map={"": 0},
+                low_cpu_mem_usage=True,
+            )
     else:
         model = AutoModelForCausalLM.from_pretrained(
             model_id,

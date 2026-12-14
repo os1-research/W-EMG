@@ -1,528 +1,319 @@
-"""Programmatic LaTeX table generator and byte-BPE/Unicode sanitizer for W-EMG."""
+"""Generate purely ASCII LaTeX tables for W-EMG v4 directly from verified JSON results."""
 
 from __future__ import annotations
 
 import json
-import re
+import math
 from pathlib import Path
-from typing import Any
-
-from transformers import AutoTokenizer
-
 
 ROOT = Path(__file__).resolve().parent.parent
-RESULTS_DIR = ROOT / "results"
-OUT_TEX = Path(__file__).resolve().parent / "tables_generated.tex"
+RESULTS = ROOT / "results"
+OUT_TEX = ROOT / "paper" / "tables_generated.tex"
 
 
-CUSTOM_GLOSSES: dict[str, str] = {
-    "安排": r"\textit{anpai} \texttt{[CJK: arrange]}",
-    "商量": r"\textit{shangliang} \texttt{[CJK: consult]}",
-    "再到": r"\textit{zaidao} \texttt{[CJK: then-to]}",
-    "到": r"\textit{dao} \texttt{[CJK: to]}",
-    "到这里": r"\textit{dao zheli} \texttt{[CJK: to-here]}",
-    " đến": r"\textvisiblespace\textit{den} \texttt{[VN: arrive]}",
-    "出": r"\textit{chu} \texttt{[CJK: emit]}",
-    "出す": r"\textit{dasu} \texttt{[JP: emit]}",
-    "出した": r"\textit{dashita} \texttt{[JP: emitted]}",
-    "出して": r"\textit{dashite} \texttt{[JP: emitting]}",
-    "ер": r"\texttt{Cyr:er}",
-    "он": r"\texttt{Cyr:on}",
-    "ón": r"\texttt{\'on}",
-    " mé": r"\textvisiblespace\texttt{m\'e}",
-    " après": r"\textvisiblespace\texttt{apr\`es}",
-    "。\n": r"\texttt{[U+3002]\textbackslash n}",
-    "。\n": r"\texttt{[CJK-dot]\textbackslash n}",
-}
+def _geomean(p: dict[str, float]) -> float:
+    return math.exp((math.log(p["wikitext2"]) + math.log(p["code_python"]) + math.log(p["math_gsm8k"])) / 3.0)
 
 
-def inspect_byte_bpe_fragments() -> dict[str, dict[str, int]]:
-    """Inspect CPU-only tokenizers to count isolated partial UTF-8 byte-BPE tokens."""
-    model_map = {
-        "qwen2.5": "Qwen/Qwen2.5-1.5B",
-        "smollm2": "HuggingFaceTB/SmolLM2-1.7B",
-        "pythia": "EleutherAI/pythia-1b",
-        "olmoe": "allenai/OLMoE-1B-7B-0924",
-    }
-    stats: dict[str, dict[str, int]] = {}
-    for key, model_id in model_map.items():
-        tok = AutoTokenizer.from_pretrained(model_id, use_fast=True)
-        vocab_size = len(tok)
-        ids = [[i] for i in range(vocab_size)]
-        decoded = tok.batch_decode(ids, skip_special_tokens=False)
-        frag_count = sum(1 for s in decoded if "\ufffd" in s)
-        stats[key] = {"vocab_size": vocab_size, "partial_utf8_tokens": frag_count}
-    return stats
+def _fmt_sci(p: float) -> str:
+    if p >= 1e-2:
+        return f"{p:.3f}"
+    exp = int(math.floor(math.log10(max(p, 1e-300))))
+    mant = p / (10.0**exp)
+    return f"{mant:.2f}\\times 10^{{{exp}}}"
 
 
-def _escape_latex_ascii(text: str) -> str:
-    escape_map = {
-        "\\": r"\textbackslash{}",
-        "{": r"\{",
-        "}": r"\}",
-        "$": r"\$",
-        "&": r"\&",
-        "#": r"\#",
-        "%": r"\%",
-        "_": r"\_",
-        "^": r"\^{}",
-        "~": r"\~{}",
-    }
-    return "".join(escape_map.get(ch, ch) for ch in text)
-
-
-def sanitize_token(tok: str) -> str:
-    """Convert any BPE decoded token (including \\ufffd, CJK, Cyrillic, accents) to pure ASCII pdflatex."""
-    if "\ufffd" in tok:
-        prefix = r"\textvisiblespace" if tok.startswith(" ") else ""
-        return rf"\texttt{{{prefix}<UTF8-frag>}}"
-
-    cleaned = tok.replace("\r", r"\r")
-    if cleaned in CUSTOM_GLOSSES:
-        return CUSTOM_GLOSSES[cleaned]
-
-    # Check exact character substitutions for special cases before generic ASCII/Unicode pass
-    if "。" in cleaned:
-        suffix = r"\textbackslash n" if ("\n" in cleaned or "\\n" in cleaned) else ""
-        return rf"\texttt{{[U+3002]{suffix}}}"
-
-    # Pure printable ASCII fast-path
-    if all(32 <= ord(c) < 127 for c in cleaned):
-        if cleaned.startswith(" "):
-            rest = _escape_latex_ascii(cleaned[1:])
-            return rf"\texttt{{\textvisiblespace {rest}}}" if rest else r"\texttt{\textvisiblespace}"
-        return rf"\texttt{{{_escape_latex_ascii(cleaned)}}}"
-
-    # Fallback for any residual non-ASCII / control character
-    parts: list[str] = []
-    for ch in cleaned:
-        code = ord(ch)
-        if code == 10:
-            parts.append(r"\textbackslash n")
-        elif 32 <= code < 127:
-            parts.append(_escape_latex_ascii(ch))
-        else:
-            parts.append(f"<U+{code:04X}>")
-    return rf"\texttt{{{''.join(parts)}}}"
-
-
-def sanitize_token_list(tokens: list[str], max_items: int = 6) -> str:
-    """Sanitize a token list and collapse repeated UTF8 fragments into multiplicity notation."""
-    out: list[str] = []
-    utf8_count = 0
-    for tok in tokens:
-        if "\ufffd" in tok:
-            utf8_count += 1
-        else:
-            out.append(sanitize_token(tok))
-    rendered: list[str] = []
-    if utf8_count > 0:
-        if utf8_count == 1:
-            rendered.append(r"\texttt{<UTF8-frag>}")
-        else:
-            rendered.append(rf"\texttt{{<UTF8-frag>}}$\times${utf8_count}")
-    rendered.extend(out)
-    return ", ".join(rendered[:max_items])
-
-
-def fmt_p(p: float) -> str:
-    if p < 1e-3:
-        exp = int(f"{p:.2e}".split("e")[1])
-        mant = float(f"{p:.2e}".split("e")[0])
-        return rf"${mant:.2f}\times 10^{{{exp}}}$"
-    return f"${p:.3f}$"
-
-
-def fmt_pct(x: float, decimals: int = 1) -> str:
-    return rf"{x * 100:.{decimals}f}\%"
-
-
-def build_table1(summary: dict[str, Any]) -> str:
-    m = summary["models"]
+def build_table_tomography(olmoe: dict, granite: dict) -> str:
     lines = [
-        r"\newcommand{\wemgTableOne}{%",
+        r"\newcommand{\wemgTableTomography}{%",
         r"\begin{table}[t]",
         r"\centering",
-        r"\caption{Master cross-family diagnostic and causal validation summary across four open-weight architectures (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}, and \texttt{OLMoE-1B-7B-0924}). All zero-inference scans run without a single forward pass (dense models on a single NVIDIA Tesla T4 GPU; \texttt{OLMoE-1B-7B-0924} on a single NVIDIA L4 GPU). Structural sinks yield $N_{\text{sink}}^{\text{static}} = 0$ and are isolated cleanly via a $<2\,\text{s}$ $48$-sentence micro-pass; causal validation spans the entire vocabulary ($V \in [49\text{k}, 152\text{k}]$) with 95\% bootstrap CIs.}",
-        r"\label{tab:master_cross_family}",
-        r"\resizebox{\textwidth}{!}{%",
-        r"\begin{tabular}{lcccc}",
+        r"\caption{4-Way Zero-Inference Router Tomography across all layers ($n=128$ unselected experts per model, Top-8 routing, 12-token probes). $p$-values report paired two-sided Wilcoxon signed-rank tests against \texttt{W-EMG RMSNorm}. On untied \texttt{OLMoE} ($W_E \neq W_U$), norm-conditioned \texttt{W-EMG} outperforms raw embeddings and \texttt{ExpertLens} $W_U$; on tied \texttt{Granite} ($W_E = W_U$), normalization conditioning matches raw embeddings within sampling noise ($p=0.235$).}",
+        r"\label{tab:tomography}",
+        r"\small",
+        r"\setlength{\tabcolsep}{5pt}",
+        r"\resizebox{\linewidth}{!}{%",
+        r"\begin{tabular}{llcccc}",
         r"\toprule",
-        r"\textbf{Metric / Diagnostic Pillar} & \textbf{Qwen2.5-1.5B} & \textbf{SmolLM2-1.7B} & \textbf{Pythia-1B} & \textbf{OLMoE-1B-7B} \\",
+        r"Model ($W_E$ / $W_U$ Coupling) & Method & Mean Top-8 Hit & 95\% Bootstrap CI & Median & Paired $p$ vs.\ \texttt{W-EMG} \\",
         r"\midrule",
     ]
-    rows = [
-        ("MLP Architecture / Norm", r"SwiGLU / \texttt{Qwen2RMS}", r"SwiGLU / \texttt{LlamaRMS}", r"GELU+Bias / \texttt{LN}", r"64-Exp MoE / \texttt{OlmoeRMS}"),
-        ("Zero-Centered RMSNorm ($1{+}w$)", "No (Raw $w$)", "No (Raw $w$)", "N/A (LayerNorm)", "No (Raw $w$)"),
-        (
-            "Scanned Units / Vocab $V$",
-            f"{m['qwen2.5']['total_neurons']:,} / 151,936",
-            f"{m['smollm2']['total_neurons']:,} / 49,152",
-            f"{m['pythia']['total_neurons']:,} / 50,304",
-            f"{m['olmoe']['phase1_moe_atlas']['total_experts']:,} exp / 50,304",
-        ),
-        (
-            r"Phase 1 Scan Time ($0$ Fwd)",
-            f"{m['qwen2.5']['phase1_scan_seconds']:.2f}\\,s ({m['qwen2.5']['phase1_neurons_per_second']:,.0f}/s)",
-            f"{m['smollm2']['phase1_scan_seconds']:.2f}\\,s ({m['smollm2']['phase1_neurons_per_second']:,.0f}/s)",
-            f"{m['pythia']['phase1_scan_seconds']:.2f}\\,s ({m['pythia']['phase1_neurons_per_second']:,.0f}/s)",
-            f"{m['olmoe']['phase1_moe_atlas']['scan_seconds']:.2f}\\,s (Atlas)",
-        ),
-        (
-            r"Structural Sinks (Static / Live)",
-            f"{m['qwen2.5']['structural_sinks']['static_sink_count']} / {m['qwen2.5']['structural_sinks']['live_sink_count']}",
-            f"{m['smollm2']['structural_sinks']['static_sink_count']} / {m['smollm2']['structural_sinks']['live_sink_count']}",
-            f"{m['pythia']['structural_sinks']['static_sink_count']} / {m['pythia']['structural_sinks']['live_sink_count']}",
-            f"0 / {m['olmoe']['phase1_moe_atlas']['total_structural_sink_neurons']}",
-        ),
-        (
-            "True Clinical Death Rate (E2E)",
-            fmt_pct(m["qwen2.5"]["phase2_and_gate"]["true_clinical_death_rate"]),
-            fmt_pct(m["smollm2"]["phase2_and_gate"]["true_clinical_death_rate"]),
-            fmt_pct(m["pythia"]["phase2_and_gate"]["true_clinical_death_rate"]),
-            "---",
-        ),
-        (
-            "Contextual AND-Gate Unlock Rate",
-            fmt_pct(m["qwen2.5"]["phase2_and_gate"]["contextual_and_unlock_rate"]),
-            fmt_pct(m["smollm2"]["phase2_and_gate"]["contextual_and_unlock_rate"]),
-            fmt_pct(m["pythia"]["phase2_and_gate"]["contextual_and_unlock_rate"]),
-            "---",
-        ),
-        (
-            "Dormant Wake-Up Win / Gain",
-            f"{fmt_pct(m['qwen2.5']['phase2_wakeup']['dormant_wakeup_win_rate'], 1)} ({m['qwen2.5']['phase2_wakeup']['dormant_median_wakeup_ratio']:.2f}$\\times$)",
-            f"{fmt_pct(m['smollm2']['phase2_wakeup']['dormant_wakeup_win_rate'], 1)} ({m['smollm2']['phase2_wakeup']['dormant_median_wakeup_ratio']:.2f}$\\times$)",
-            f"{fmt_pct(m['pythia']['phase2_wakeup']['dormant_wakeup_win_rate'], 1)} ({m['pythia']['phase2_wakeup']['dormant_median_wakeup_ratio']:.2f}$\\times$)",
-            f"Top-8: {fmt_pct(m['olmoe']['phase3_moe_routing']['mean_specialist_hit_trigger'], 1)} vs {fmt_pct(m['olmoe']['phase3_moe_routing']['mean_specialist_hit_random'], 1)}",
-        ),
-        (
-            "Dormant Wake-Up $p$ (vs Std / Rand)",
-            f"{fmt_p(m['qwen2.5']['phase2_wakeup']['wilcoxon_p_wakeup_vs_std'])} / {fmt_p(m['qwen2.5']['phase2_wakeup']['wilcoxon_p_wakeup_vs_rand'])}",
-            f"{fmt_p(m['smollm2']['phase2_wakeup']['wilcoxon_p_wakeup_vs_std'])} / {fmt_p(m['smollm2']['phase2_wakeup']['wilcoxon_p_wakeup_vs_rand'])}",
-            f"{fmt_p(m['pythia']['phase2_wakeup']['wilcoxon_p_wakeup_vs_std'])} / {fmt_p(m['pythia']['phase2_wakeup']['wilcoxon_p_wakeup_vs_rand'])}",
-            f"Dormant: {fmt_pct(m['olmoe']['phase3_moe_routing']['mean_dormant_hit_english'], 1)}$\\to${fmt_pct(m['olmoe']['phase3_moe_routing']['mean_dormant_hit_trigger'], 1)}",
-        ),
-        (
-            "Pos-Matched Synergy ($p$-value)",
-            f"{m['qwen2.5']['phase2_and_gate']['unigram_silent_median_synergy']:.2f}$\\times$ ({fmt_p(m['qwen2.5']['phase2_and_gate']['wilcoxon_p_4tok_vs_pos_matched_single'])})",
-            f"{m['smollm2']['phase2_and_gate']['unigram_silent_median_synergy']:.2f}$\\times$ ({fmt_p(m['smollm2']['phase2_and_gate']['wilcoxon_p_4tok_vs_pos_matched_single'])})",
-            f"{m['pythia']['phase2_and_gate']['unigram_silent_median_synergy']:.2f}$\\times$ ({fmt_p(m['pythia']['phase2_and_gate']['wilcoxon_p_4tok_vs_pos_matched_single'])})",
-            "---",
-        ),
-        (
-            "Causal Late Pearson $r$ [95\\% CI]",
-            f"\\textbf{{{m['qwen2.5']['phase3_causal_late']['mean_vocab_pearson_r']:.3f}}} [{m['qwen2.5']['phase3_causal_late']['mean_vocab_pearson_r_ci95'][0]:.3f}, {m['qwen2.5']['phase3_causal_late']['mean_vocab_pearson_r_ci95'][1]:.3f}]",
-            f"\\textbf{{{m['smollm2']['phase3_causal_late']['mean_vocab_pearson_r']:.3f}}} [{m['smollm2']['phase3_causal_late']['mean_vocab_pearson_r_ci95'][0]:.3f}, {m['smollm2']['phase3_causal_late']['mean_vocab_pearson_r_ci95'][1]:.3f}]",
-            f"\\textbf{{{m['pythia']['phase3_causal_late']['mean_vocab_pearson_r']:.3f}}} [{m['pythia']['phase3_causal_late']['mean_vocab_pearson_r_ci95'][0]:.3f}, {m['pythia']['phase3_causal_late']['mean_vocab_pearson_r_ci95'][1]:.3f}]",
-            "---",
-        ),
-        (
-            r"Causal Late Spearman $\rho$ [95\% CI]",
-            f"{m['qwen2.5']['phase3_causal_late']['mean_vocab_spearman_rho']:.3f} [{m['qwen2.5']['phase3_causal_late']['mean_vocab_spearman_rho_ci95'][0]:.3f}, {m['qwen2.5']['phase3_causal_late']['mean_vocab_spearman_rho_ci95'][1]:.3f}]",
-            f"{m['smollm2']['phase3_causal_late']['mean_vocab_spearman_rho']:.3f} [{m['smollm2']['phase3_causal_late']['mean_vocab_spearman_rho_ci95'][0]:.3f}, {m['smollm2']['phase3_causal_late']['mean_vocab_spearman_rho_ci95'][1]:.3f}]",
-            f"{m['pythia']['phase3_causal_late']['mean_vocab_spearman_rho']:.3f} [{m['pythia']['phase3_causal_late']['mean_vocab_spearman_rho_ci95'][0]:.3f}, {m['pythia']['phase3_causal_late']['mean_vocab_spearman_rho_ci95'][1]:.3f}]",
-            "---",
-        ),
-        (
-            r"Causal Late Top-1\% Hit / Early $r$",
-            f"{fmt_pct(m['qwen2.5']['phase3_causal_late']['mean_top1pct_hit_rate'], 1)} / {m['qwen2.5']['phase3_causal_early']['mean_vocab_pearson_r']:.3f}",
-            f"{fmt_pct(m['smollm2']['phase3_causal_late']['mean_top1pct_hit_rate'], 1)} / {m['smollm2']['phase3_causal_early']['mean_vocab_pearson_r']:.3f}",
-            f"{fmt_pct(m['pythia']['phase3_causal_late']['mean_top1pct_hit_rate'], 1)} / {m['pythia']['phase3_causal_early']['mean_vocab_pearson_r']:.3f}",
-            "---",
-        ),
+    rows_meta = [
+        ("wemg_rmsnorm", r"\textbf{\texttt{W-EMG RMSNorm}}"),
+        ("gain_only", r"Gain-Only ($\gamma_l W_E$)"),
+        ("raw_we", r"Raw Embeddings ($W_E$)"),
+        ("expertlens_wu", r"\texttt{ExpertLens} ($W_U$)"),
+        ("random_ctrl", r"Random Vocabulary Control"),
     ]
-    for label, c1, c2, c3, c4 in rows:
-        lines.append(f"{label} & {c1} & {c2} & {c3} & {c4} \\\\")
-        if label in ("Structural Sinks (Static / Live)", "Pos-Matched Synergy ($p$-value)"):
+    model_specs = [
+        (r"\texttt{OLMoE-1B-7B} (Untied)", olmoe["tomography_4way"]),
+        (r"\texttt{Granite-3.1-3B} (Tied)", granite["tomography_4way"]),
+    ]
+    for m_idx, (m_label, t) in enumerate(model_specs):
+        for r_idx, (k, nice_name) in enumerate(rows_meta):
+            st = t["methods"][k]
+            ci = st["ci95"]
+            mean_s = f"{st['mean']:.4f}"
+            if k == "wemg_rmsnorm" and m_idx == 0:
+                mean_s = rf"\textbf{{{mean_s}}}"
+            if k == "wemg_rmsnorm":
+                p_str = "---"
+            else:
+                p_val = t["paired_wilcoxon_vs_wemg"][k]["two_sided_p"]
+                p_str = f"${_fmt_sci(p_val)}$"
+            prefix = rf"\multirow{{5}}{{*}}{{{m_label}}}" if r_idx == 0 else ""
+            lines.append(
+                f"{prefix} & {nice_name} & {mean_s} & $[{ci[0]:.4f}, {ci[1]:.4f}]$ & {st['median']:.4f} & {p_str} \\\\"
+            )
+        if m_idx == 0:
+            lines.append(r"\midrule")
+    lines.extend(
+        [
+            r"\bottomrule",
+            r"\end{tabular}%",
+            r"}",
+            r"\end{table}%",
+            "}",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def build_table_main_pruning(olmoe: dict, granite: dict) -> str:
+    lines = [
+        r"\newcommand{\wemgTableMainPruning}{%",
+        r"\begin{table*}[t]",
+        r"\centering",
+        r"\caption{Multi-domain perplexity ($\downarrow$) across \texttt{WikiText-2} ($16,352$ tok), OOD Python Code (\texttt{MBPP}, $8,176$ tok), OOD Math (\texttt{GSM8K}, $8,176$ tok), and their Cross-Domain Geometric Mean (\texttt{GeoMean}). Uniform per-layer quotas with native router masking. Best \emph{zero-external-data} GeoMean per sparsity is in \textbf{bold}; overall best GeoMean across all methods (including external-data \texttt{REAP-WT2}) is \underline{underlined}.}",
+        r"\label{tab:main_pruning}",
+        r"\scriptsize",
+        r"\setlength{\tabcolsep}{3.6pt}",
+        r"\resizebox{\linewidth}{!}{%",
+        r"\begin{tabular}{llcccccccc}",
+        r"\toprule",
+        r"& & \multicolumn{4}{c}{\texttt{OLMoE-1B-7B} ($\mathrm{norm\_topk}=\mathrm{False}$)} & \multicolumn{4}{c}{\texttt{Granite-3.1-3B} ($\mathrm{norm\_topk}=\mathrm{True}$)} \\",
+        r"\cmidrule(lr){3-6} \cmidrule(lr){7-10}",
+        r"Sparsity & Method (Data Regime) & WT2 & Code & Math & GeoMean & WT2 & Code & Math & GeoMean \\",
+        r"\midrule",
+    ]
+    bo = olmoe["v4_benchmark"]
+    bg = granite["v4_benchmark"]
+    o_base = bo["baseline_ppl"]
+    g_base = bg["baseline_ppl"]
+    lines.append(
+        rf"0\% & Unpruned Baseline & {o_base['wikitext2']:.3f} & {o_base['code_python']:.3f} & {o_base['math_gsm8k']:.3f} & {_geomean(o_base):.3f} & {g_base['wikitext2']:.3f} & {g_base['code_python']:.3f} & {g_base['math_gsm8k']:.3f} & {_geomean(g_base):.3f} \\"
+    )
+    lines.append(r"\midrule")
+
+    method_list = [
+        ("reap_wikitext_cal_mask", r"\texttt{REAP-WT2} (Ext.\ Cal.)", False),
+        ("aimer_corrected_mask", r"\texttt{AIMER (2026)} (0-Fwd)", True),
+        ("frobenius_mask", r"Frobenius Norm (0-Fwd)", True),
+        ("wemg_analytic_sfe_mask", r"\texttt{Analytic-SFE} (0-Fwd, Ours)", True),
+        ("wemg_vocab_cone_mask", r"\texttt{Vocab-Cone} (0-Fwd, Ours)", True),
+        ("random_10seeds_mask", r"Random (10 seeds Mean)", True),
+        ("wemg_self_prior_reap_mask", r"\texttt{Self-Prior REAP} (0-Ext, Ours)", True),
+        ("wemg_self_prior_mask", r"\textbf{\texttt{Self-Prior Mask}} (0-Ext, Ours)", True),
+    ]
+
+    for sp_idx, sp in enumerate(bo["sparsity_pcts"]):
+        # Compute best zero-ext and best overall GeoMean for formatting
+        o_gms = {k: _geomean(bo["methods"][k][sp_idx]["ppl"]) for k, _, _ in method_list}
+        g_gms = {k: _geomean(bg["methods"][k][sp_idx]["ppl"]) for k, _, _ in method_list}
+        o_best_all = min(o_gms.values())
+        g_best_all = min(g_gms.values())
+        o_best_zext = min(v for k, v in o_gms.items() if k != "reap_wikitext_cal_mask")
+        g_best_zext = min(v for k, v in g_gms.items() if k != "reap_wikitext_cal_mask")
+
+        sp_lbl = f"{sp*100:.1f}\\%"
+        for r_idx, (mkey, mname, is_zext) in enumerate(method_list):
+            po = bo["methods"][mkey][sp_idx]["ppl"]
+            pg = bg["methods"][mkey][sp_idx]["ppl"]
+            gmo, gmg = o_gms[mkey], g_gms[mkey]
+
+            def _fmt_gm(val: float, best_z: float, best_a: float, zext: bool) -> str:
+                s = f"{val:.3f}"
+                if zext and abs(val - best_z) < 1e-6:
+                    s = rf"\textbf{{{s}}}"
+                if abs(val - best_a) < 1e-6:
+                    s = rf"\underline{{{s}}}"
+                return s
+
+            pref = rf"\multirow{{8}}{{*}}{{{sp_lbl}}}" if r_idx == 0 else ""
+            lines.append(
+                f"{pref} & {mname} & "
+                f"{po['wikitext2']:.3f} & {po['code_python']:.3f} & {po['math_gsm8k']:.3f} & {_fmt_gm(gmo, o_best_zext, o_best_all, is_zext)} & "
+                f"{pg['wikitext2']:.3f} & {pg['code_python']:.3f} & {pg['math_gsm8k']:.3f} & {_fmt_gm(gmg, g_best_zext, g_best_all, is_zext)} \\\\"
+            )
+        if sp_idx < len(bo["sparsity_pcts"]) - 1:
             lines.append(r"\midrule")
 
-    lines.extend([
-        r"\bottomrule",
-        r"\end{tabular}}",
-        r"\end{table}%",
-        r"}",
-    ])
+    lines.extend(
+        [
+            r"\bottomrule",
+            r"\end{tabular}%",
+            r"}",
+            r"\end{table*}%",
+            "}",
+        ]
+    )
     return "\n".join(lines)
 
 
-def build_table2(summary: dict[str, Any]) -> str:
-    gr = summary["models"]["olmoe"]["phase3_moe_grafting"]
-    bp = gr["baseline_ppl"]
-    zero_curves = gr["curves"]
-    mask_curves = gr["router_pruned_curves"]
-
-    def _row(label: str, pts: list[dict], bold_cols: set[int] | None = None, is_rand: bool = False) -> str:
-        cells = []
-        for idx, pt in enumerate(pts):
-            if is_rand:
-                txt = f"{pt['ppl']:.3f}$\\pm${pt['ppl_std']:.3f}"
-            else:
-                txt = f"{pt['ppl']:.3f}"
-                if bold_cols and idx in bold_cols:
-                    txt = rf"\textbf{{{txt}}}"
-            cells.append(txt)
-        return f"{label} & " + " & ".join(cells) + r" \\"
-
-    # Determine bold best per column within each panel
-    z_order = [
-        ("W-EMG Safe Rooms (L3--L15)", zero_curves["wemg_dark_purple_rooms"], False),
-        ("AIMER (2026, All L0--L15)", zero_curves["aimer_2026_all_layers"], False),
-        ("AIMER (2026, L3--L15)", zero_curves["aimer_2026_layers_3_15"], False),
-        ("Frobenius Energy Only (L3--L15)", zero_curves["frobenius_only_3_15"], False),
-        ("Random (L3--L15, 3 seeds)", zero_curves["random_layers_3_15"], True),
-        ("W-EMG High-Impact (L3--L15)", zero_curves["wemg_high_impact_3_15"], False),
-        ("Early Specialists (L0--L2)", zero_curves["wemg_layer0_2_specialists"], False),
-    ]
-    z_best = {}
-    for col in range(5):
-        best_val = min(pts[col]["ppl"] for _, pts, _ in z_order)
-        z_best[col] = best_val
-
-    m_order = [
-        ("W-EMG Safe Rooms (L3--L15)", mask_curves["wemg_dark_purple_rooms"], False),
-        ("AIMER (2026, All L0--L15)", mask_curves["aimer_2026_all_layers"], False),
-        ("AIMER (2026, L3--L15)", mask_curves["aimer_2026_layers_3_15"], False),
-        ("Frobenius Energy Only (L3--L15)", mask_curves["frobenius_only_3_15"], False),
-        ("Random (L3--L15, 3 seeds)", mask_curves["random_layers_3_15"], True),
-    ]
-    m_best = {col: min(pts[col]["ppl"] for _, pts, _ in m_order) for col in range(5)}
-
+def build_table_loo(olmoe: dict, granite: dict) -> str:
     lines = [
-        r"\newcommand{\wemgTableTwo}{%",
+        r"\newcommand{\wemgTableLooAudit}{%",
         r"\begin{table}[t]",
         r"\centering",
-        rf"\caption{{Calibration-free MoE surgery and pruning on \texttt{{OLMoE-1B-7B-0924}} evaluated on contiguous \texttt{{wikitext-2-raw-v1}} ($16,352$ target tokens; unpruned baseline $\mathrm{{PPL}} = {bp:.3f}$). W-EMG Safe Rooms outperform published \texttt{{AIMER (2026)}} at every tested expert count ($8$--$128$ out of $1,024$) in both pre-graft weight zeroing and true router-masked pruning, and achieve the lowest perplexity overall at $128$ experts ($12.5\%$ sparsity).}}",
-        r"\label{tab:olmoe_surgery}",
-        r"\resizebox{\textwidth}{!}{%",
-        r"\begin{tabular}{lccccc}",
-        r"\toprule",
-        r"\textbf{Method / Selection Criterion} & \textbf{8 exp} & \textbf{16 exp} & \textbf{32 exp} & \textbf{64 exp} & \textbf{128 exp} \\",
-        r"\midrule",
-        r"\multicolumn{6}{l}{\textit{Panel A: Pre-Graft Weight Zeroing (Modular Safe-Room Readiness)}} \\",
-        r"\midrule",
-    ]
-    for lbl, pts, is_r in z_order:
-        bcols = {c for c in range(5) if abs(pts[c]["ppl"] - z_best[c]) < 1e-6} if not is_r else None
-        lines.append(_row(lbl, pts, bcols, is_r))
-
-    lines.extend([
-        r"\midrule",
-        r"\multicolumn{6}{l}{\textit{Panel B: True Router-Masked Expert Pruning (Reversible Top-8 Logit Mask)}} \\",
-        r"\midrule",
-    ])
-    for lbl, pts, is_r in m_order:
-        bcols = {c for c in range(5) if abs(pts[c]["ppl"] - m_best[c]) < 1e-6} if not is_r else None
-        lines.append(_row(lbl, pts, bcols, is_r))
-
-    lines.extend([
-        r"\bottomrule",
-        r"\end{tabular}}",
-        r"\end{table}%",
-        r"}",
-    ])
-    return "\n".join(lines)
-
-
-def build_table3(summary: dict[str, Any]) -> str:
-    m = summary["models"]
-    models_meta = [
-        ("qwen2.5", r"\texttt{Qwen2.5-1.5B}"),
-        ("smollm2", r"\texttt{SmolLM2-1.7B}"),
-        ("pythia", r"\texttt{Pythia-1B}"),
-    ]
-    curve_labels = [
-        ("wemg_late_sphere_sink_safe", "W-EMG Late Sphere-Safe", False),
-        ("wemg_late_two_gate", "W-EMG Late Two-Gate", False),
-        ("mag_late_down_l2", r"Zero-Data $L_2$ Output Mag.", False),
-        ("random_late_mean", "Random Late (3 seeds)", True),
-        ("wemg_early_scaffolding", "Early-Half Scaffolding", False),
-        ("inverse_late_control", "Inverse Late Control", False),
-    ]
-    lines = [
-        r"\newcommand{\wemgTableThree}{%",
-        r"\begin{table}[t]",
-        r"\centering",
-        r"\caption{Dense MLP zero-data surgical pruning boundaries on contiguous \texttt{wikitext-2-raw-v1} ($16,352$ target tokens). Half-block sparsity denotes the fraction of neurons zeroed within the target half-layers. W-EMG Two-Gate avoids $L_2$-magnitude collapse on \texttt{SwiGLU} ($5.7\times$ lower PPL on \texttt{Qwen2.5} and $3.5\times$ lower on \texttt{SmolLM2} at $20\%$, tying Random on \texttt{SmolLM2}), while early-half pruning triggers catastrophic residual-scaffolding collapse across all families.}",
-        r"\label{tab:dense_pruning}",
-        r"\resizebox{\textwidth}{!}{%",
+        r"\caption{Single-expert Leave-One-Out (LOO) $\Delta\mathrm{NLL}$ correlation audit ($2,044$ \texttt{WikiText-2} tokens across early, middle, and late layers). Pooling across layers creates Simpson's-paradox inflation (e.g.\ \texttt{Granite} \texttt{Analytic-SFE} $+0.327$ pooled vs.\ $+0.024$ within-layer) because layer mean $\Delta\mathrm{NLL}$ increases $20\times$ from Layer 1 ($+0.00028$) to Layer 30 ($+0.00550$). \texttt{Self-Prior REAP} retains positive within-layer correlation across all three \texttt{Granite} depths ($\bar{\rho}=+0.175$).}",
+        r"\label{tab:loo}",
+        r"\scriptsize",
+        r"\setlength{\tabcolsep}{4.5pt}",
         r"\begin{tabular}{llccccc}",
         r"\toprule",
-        r"\textbf{Model (Baseline PPL)} & \textbf{Pruning Strategy} & \textbf{5\%} & \textbf{10\%} & \textbf{20\%} & \textbf{30\%} & \textbf{40\%} \\",
+        r"Model & Criterion & Early $\rho$ & Mid $\rho$ & Late $\rho$ & Mean Within-Layer $\bar{\rho}$ & Pooled $\rho_{\mathrm{pool}}$ \\",
         r"\midrule",
     ]
-    for m_idx, (m_key, m_disp) in enumerate(models_meta):
-        pr = m[m_key]["phase3_pruning"]
-        bp = pr["baseline_ppl"]
-        curves = pr["curves"]
-        # Determine lowest PPL among all non-random strategies or overall best per sparsity
-        col_best = [
-            min(curves[ck][c]["ppl"] for ck, _, _ in curve_labels)
-            for c in range(5)
-        ]
-        for c_idx, (ck, c_disp, is_r) in enumerate(curve_labels):
-            pts = curves[ck]
-            m_col = rf"\multirow{{6}}{{*}}{{\shortstack[l]{{{m_disp}\\(PPL {bp:.3f})}}}}" if c_idx == 0 else ""
-            cells = []
-            for col in range(5):
-                if is_r:
-                    val = f"{pts[col]['ppl']:.2f}$\\pm${pts[col]['ppl_std']:.2f}"
-                    if abs(pts[col]["ppl"] - col_best[col]) < 1e-6:
-                        val = rf"\textbf{{{pts[col]['ppl']:.2f}}}$\pm${pts[col]['ppl_std']:.2f}"
-                else:
-                    raw = f"{pts[col]['ppl']:.2f}"
-                    val = rf"\textbf{{{raw}}}" if abs(pts[col]["ppl"] - col_best[col]) < 1e-6 else raw
-                cells.append(val)
-            lines.append(f"{m_col} & {c_disp} & " + " & ".join(cells) + r" \\")
-        if m_idx < len(models_meta) - 1:
+    criteria = [
+        ("self_prior_reap", r"\texttt{Self-Prior REAP}"),
+        ("analytic_sfe", r"\texttt{Analytic-SFE}"),
+        ("own_cone_sfe", r"\texttt{Own-Cone-SFE}"),
+        ("cone_vocab_embed", r"\texttt{Vocab-Embed Gram}"),
+        ("frobenius", r"Frobenius Norm"),
+        ("aimer_prune_inv", r"\texttt{-AIMER (2026)}"),
+    ]
+    for m_idx, (m_label, data) in enumerate([(r"\texttt{OLMoE} (L1/8/14)", olmoe), (r"\texttt{Granite} (L1/16/30)", granite)]):
+        loo = data["loo_loss_audit"]
+        rows = loo["per_layer"]
+        ov = loo["overall"]
+        for r_idx, (sk, sname) in enumerate(criteria):
+            prefix = rf"\multirow{{6}}{{*}}{{{m_label}}}" if r_idx == 0 else ""
+            vals = [rows[j][f"spearman_{sk}"] for j in range(3)]
+            mw = ov[f"mean_within_layer_spearman_{sk}"]
+            pl = ov[f"pooled_spearman_{sk}"]
+            lines.append(
+                f"{prefix} & {sname} & {vals[0]:+.3f} & {vals[1]:+.3f} & {vals[2]:+.3f} & {mw:+.3f} & {pl:+.3f} \\\\"
+            )
+        if m_idx == 0:
             lines.append(r"\midrule")
-
-    lines.extend([
-        r"\bottomrule",
-        r"\end{tabular}}",
-        r"\end{table}%",
-        r"}",
-    ])
+    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}%", "}"])
     return "\n".join(lines)
 
 
-def build_appendix_tables(raw_models: dict[str, dict], summary: dict[str, Any]) -> str:
-    blocks: list[str] = []
-
-    # Appendix Table B.1: Structural Sinks
+def build_table_dense(v3: dict) -> str:
+    m = v3["models"]
     lines = [
-        r"\newcommand{\wemgTableAppSinks}{%",
-        r"\begin{table}[!htbp]",
+        r"\newcommand{\wemgTableDenseSummary}{%",
+        r"\begin{table*}[t]",
         r"\centering",
-        r"\caption{Post-attention structural-sink massive-activation channels isolated across dense models ($48$ probe sentences, $<2\,\text{s}$). All isolated sinks exhibit Static Trigger = No ($N_{\text{sink}}^{\text{static}} = 0$), flat or low unembedding kurtosis $\kappa^{\mathrm{out}}$, and a universal temporal signature $\mathrm{CV}_{\mathrm{live}} \approx 3.63$--$3.71$ ($\max/\mathrm{mean} \approx 15.5$) consistent with single-anchor BOS/positional firing across $T \approx 15$--$16$-token probes.}",
-        r"\label{tab:app_sinks}",
-        r"\small",
-        r"\begin{tabular}{llcccccc}",
+        r"\caption{Dense weight-space diagnostics summary across three dense architectures (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}). Two-sided exact Wilcoxon signed-rank tests confirm contextual wake-up without any clinical death ($0.0\%$), alongside sharp late-vs-early depth duality ($r=0.860$--$0.988$ vs.\ $0.191$--$0.318$) and zero static sink detection prior to runtime micro-pass ($N_{\mathrm{sink}}^{\mathrm{static}}=0$).}",
+        r"\label{tab:dense}",
+        r"\scriptsize",
+        r"\setlength{\tabcolsep}{4pt}",
+        r"\resizebox{\linewidth}{!}{%",
+        r"\begin{tabular}{lccccccc}",
         r"\toprule",
-        r"\textbf{Model} & \textbf{Neuron} & \textbf{Static Trigger} & \textbf{$\max_t |a_i(t)|$} & \textbf{$\mathrm{mean}_t |a_i(t)|$} & \textbf{Max/Mean} & \textbf{$\mathrm{CV}_{\mathrm{live}}$} & \textbf{$\kappa^{\mathrm{out}}$} \\",
+        r"Model (Norm / Act.) & Neurons & Scan (s) & Sinks (Static / Live) & Death / Unlock & Wakeup Ratio ($p_{\mathrm{two}}$) & Late $r$ [95\% CI] & Early $r$ \\",
         r"\midrule",
     ]
-    for m_key, m_disp in [("qwen2.5", r"\texttt{Qwen2.5-1.5B}"), ("smollm2", r"\texttt{SmolLM2-1.7B}"), ("pythia", r"\texttt{Pythia-1B}")]:
-        exs = summary["models"][m_key]["structural_sinks"]["top_examples"][:4]
-        for ex in exs:
-            ratio = ex["live_max_abs"] / max(ex["live_mean_abs"], 1e-9)
-            lines.append(
-                f"{m_disp} & \\texttt{{L{ex['layer']}\\#{ex['neuron']}}} & No & "
-                f"{ex['live_max_abs']:,.1f} & {ex['live_mean_abs']:.2f} & {ratio:.2f} & "
-                f"{ex['live_cv']:.3f} & {ex['out_kurtosis']:.3f} \\\\"
-            )
-        if m_key != "pythia":
-            lines.append(r"\midrule")
-    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}%", r"}"])
-    blocks.append("\n".join(lines))
-
-    # Appendix Table B.2: Top-16 OLMoE Safe Grafting Rooms
-    rooms = raw_models["olmoe"]["phase3_moe_grafting"]["top_16_safe_grafting_rooms"]
-    lines = [
-        r"\newcommand{\wemgTableAppOlmoeRooms}{%",
-        r"\begin{table}[!htbp]",
-        r"\centering",
-        r"\caption{Top-$16$ ``Dark-Purple Safe Grafting Rooms'' in \texttt{OLMoE-1B-7B-0924} (Layers $3$--$15$) identified completely without forward passes. Observe how $\mathrm{AIMER}(W)$ clusters inside $[0.777, 0.796]$ near the theoretical Gaussian limit $\sqrt{2/\pi} \approx 0.7979$ despite substantial variation in router kurtosis and Frobenius energy.}",
-        r"\label{tab:app_olmoe_rooms}",
-        r"\resizebox{\textwidth}{!}{%",
-        r"\begin{tabular}{cccccc|cccccc}",
-        r"\toprule",
-        r"\textbf{Rank} & \textbf{Loc} & \textbf{$\kappa_{\mathrm{router}}$} & \textbf{Top-8 (\%)} & \textbf{$\|E\|_F$} & \textbf{AIMER} & \textbf{Rank} & \textbf{Loc} & \textbf{$\kappa_{\mathrm{router}}$} & \textbf{Top-8 (\%)} & \textbf{$\|E\|_F$} & \textbf{AIMER} \\",
-        r"\midrule",
+    specs = [
+        ("qwen2.5", r"\texttt{Qwen2.5-1.5B} (\texttt{SwiGLU})"),
+        ("smollm2", r"\texttt{SmolLM2-1.7B} (\texttt{SwiGLU})"),
+        ("pythia", r"\texttt{Pythia-1B} (\texttt{GELU+Bias})"),
     ]
-    for i in range(8):
-        r1 = rooms[i]
-        r2 = rooms[i + 8]
+    for k, label in specs:
+        d = m[k]
+        sk = d["structural_sinks"]
+        ag = d["phase2_and_gate"]
+        wk = d["phase2_wakeup"]
+        lt = d["phase3_causal_late"]
+        er = d["phase3_causal_early"]
+        ci = lt["mean_vocab_pearson_r_ci95"]
         lines.append(
-            f"{i+1} & \\texttt{{L{r1['layer']}E{r1['expert']}}} & {r1['router_kurtosis']:+.3f} & {r1['vocab_top8_rate']*100:.2f} & {r1['expert_energy']:.1f} & {r1['aimer_score']:.4f} & "
-            f"{i+9} & \\texttt{{L{r2['layer']}E{r2['expert']}}} & {r2['router_kurtosis']:+.3f} & {r2['vocab_top8_rate']*100:.2f} & {r2['expert_energy']:.1f} & {r2['aimer_score']:.4f} \\\\"
+            f"{label} & {d['total_neurons']:,} & {d['phase1_scan_seconds']:.2f} & "
+            f"{sk['static_sink_count']} / {sk['live_sink_count']} & "
+            f"{ag['true_clinical_death_rate']*100:.1f}\\% / {ag['contextual_and_unlock_rate']*100:.1f}\\% & "
+            f"{wk['dormant_median_wakeup_ratio']:.2f}$\\times$ (${_fmt_sci(wk['wilcoxon_p_wakeup_vs_std'])}$) & "
+            f"{lt['mean_vocab_pearson_r']:.3f} [{ci[0]:.3f}, {ci[1]:.3f}] & {er['mean_vocab_pearson_r']:.3f} \\\\"
         )
-    lines.extend([r"\bottomrule", r"\end{tabular}}", r"\end{table}%", r"}"])
-    blocks.append("\n".join(lines))
+    lines.extend([r"\bottomrule", r"\end{tabular}%", r"}", r"\end{table*}%", "}"])
+    return "\n".join(lines)
 
-    # Appendix Table B.3: Top-8 OLMoE Router Specialists (Sanitized Byte-BPE)
-    specs = raw_models["olmoe"]["phase1_moe_atlas"]["top_specialists"][:8]
+
+def build_table_appendix_ablation(olmoe: dict, granite: dict, granite_iso: dict) -> str:
     lines = [
-        r"\newcommand{\wemgTableAppOlmoeSpecs}{%",
-        r"\begin{table}[!htbp]",
+        r"\newcommand{\wemgTableFullAblation}{%",
+        r"\begin{table*}[t]",
         r"\centering",
-        r"\caption{Top-$8$ zero-inference \texttt{OLMoE-1B-7B-0924} router specialists (all residing in Layer $1$). Byte-level BPE pieces that decode in isolation to partial UTF-8 bytes (\texttt{\textbackslash ufffd}) are sanitized cleanly to \texttt{<UTF8-frag>}.}",
-        r"\label{tab:app_olmoe_specs}",
-        r"\resizebox{\textwidth}{!}{%",
-        r"\begin{tabular}{ccccc l}",
+        r"\caption{Complete Appendix Comparison: All 11 evaluated MoE pruning criteria across \texttt{OLMoE-1B-7B} and \texttt{Granite-3.1-3B}, plus \texttt{Granite} isotropic-sphere closed-form Schur absorption negative ablation (bottom; higher PPL vs.\ unabsorbed \texttt{Cone-Mask} at every sparsity).}",
+        r"\label{tab:full_ablation}",
+        r"\scriptsize",
+        r"\setlength{\tabcolsep}{4.5pt}",
+        r"\begin{tabular}{lcccccc}",
         r"\toprule",
-        r"\textbf{Loc} & \textbf{$\kappa_{\mathrm{router}}$} & \textbf{Top-8 (\%)} & \textbf{$\|E\|_F$} & \textbf{Domain Tag} & \textbf{Sanitized Top Zero-Inference Trigger Tokens} \\",
+        r"Method & \texttt{OLMoE} 12.5\% & \texttt{OLMoE} 25\% & \texttt{OLMoE} 37.5\% & \texttt{Gran.} 12.5\% & \texttt{Gran.} 25\% & \texttt{Gran.} 37.5\% \\",
         r"\midrule",
     ]
-    for s in specs:
-        toks = sanitize_token_list(s["trigger_tokens"], max_items=6)
+    bo = olmoe["v4_benchmark"]["methods"]
+    bg = granite["v4_benchmark"]["methods"]
+    all_specs = [
+        ("reap_wikitext_cal_mask", r"\texttt{REAP-WT2} (Ext.\ Cal.)"),
+        ("aimer_corrected_mask", r"\texttt{AIMER (2026)} (0-Fwd)"),
+        ("frobenius_mask", r"Frobenius Norm (0-Fwd)"),
+        ("wemg_analytic_sfe_mask", r"\texttt{Analytic-SFE} (0-Fwd)"),
+        ("wemg_uncond_sfe_mask", r"\texttt{Uncond-SFE} (0-Fwd)"),
+        ("wemg_uncond_gram_mask", r"\texttt{Uncond-Gram} (0-Fwd)"),
+        ("wemg_own_cone_sfe_mask", r"\texttt{Own-Cone-SFE} (0-Fwd)"),
+        ("wemg_vocab_cone_mask", r"\texttt{Vocab-Cone} (0-Fwd)"),
+        ("random_10seeds_mask", r"Random (10-seed Mean)"),
+        ("wemg_self_prior_reap_mask", r"\texttt{Self-Prior REAP} (0-Ext)"),
+        ("wemg_self_prior_mask", r"\textbf{\texttt{Self-Prior Mask}} (0-Ext)"),
+    ]
+    for mk, label in all_specs:
+        og = [_geomean(bo[mk][i]["ppl"]) for i in range(3)]
+        gg = [_geomean(bg[mk][i]["ppl"]) for i in range(3)]
         lines.append(
-            f"\\texttt{{L{s['layer']}E{s['expert']}}} & {s['router_kurtosis']:.3f} & {s['vocab_top8_rate']*100:.2f} & {s['expert_energy']:.1f} & "
-            f"{_escape_latex_ascii(s['domain_tag'])} & {toks} \\\\"
+            f"{label} & {og[0]:.3f} & {og[1]:.3f} & {og[2]:.3f} & {gg[0]:.3f} & {gg[1]:.3f} & {gg[2]:.3f} \\\\"
         )
-    lines.extend([r"\bottomrule", r"\end{tabular}}", r"\end{table}%", r"}"])
-    blocks.append("\n".join(lines))
 
-    # Appendix Table B.4: Top Multi-Token AND-Gate Examples
-    lines = [
-        r"\newcommand{\wemgTableAppAndGates}{%",
-        r"\begin{table}[!htbp]",
-        r"\centering",
-        r"\caption{Representative unigram-silent contextual \texttt{AND}-gate neurons unlocked via smooth-surrogate E2E \texttt{Reverse-Clamp} + Straight-Through \texttt{PEZ}, evaluated against strict position-matched single-token controls (\texttt{4-tok Repeat} $[t_k]^4$ and \texttt{Single Max}). Non-Latin tokens include Unicode/script glosses for pure \texttt{pdflatex} compatibility.}",
-        r"\label{tab:app_and_gates}",
-        r"\resizebox{\textwidth}{!}{%",
-        r"\begin{tabular}{llccccc l}",
-        r"\toprule",
-        r"\textbf{Model} & \textbf{Neuron} & \textbf{Std} & \textbf{Pos-Match Max} & \textbf{4-Tok Ctx} & \textbf{Cont. Clamp} & \textbf{Synergy} & \textbf{Sanitized 4-Token PEZ Sequence} \\",
-        r"\midrule",
-    ]
-    for m_key, m_disp in [("qwen2.5", r"\texttt{Qwen2.5}"), ("smollm2", r"\texttt{SmolLM2}"), ("pythia", r"\texttt{Pythia-1B}")]:
-        exs = raw_models[m_key]["phase2_reverse_clamp"]["and_gate_analysis"]["top_and_gate_examples"][:3]
-        for ex in exs:
-            seq = sanitize_token_list(ex["e2e_tokens"], max_items=4)
-            lines.append(
-                f"{m_disp} & \\texttt{{L{ex['layer']}\\#{ex['neuron']}}} & "
-                f"{ex['act_std']:.3f} & {ex['act_single_max']:.3f} & {ex['act_context_4tok']:.2f} & "
-                f"{ex['act_continuous_clamp']:.1f} & \\textbf{{{ex['synergy_ratio']:.2f}$\\times$}} & {seq} \\\\"
-            )
-        if m_key != "pythia":
-            lines.append(r"\midrule")
-    lines.extend([r"\bottomrule", r"\end{tabular}}", r"\end{table}%", r"}"])
-    blocks.append("\n".join(lines))
+    # Negative ablation from Run 1 Granite (iso_sphere Cone-Mask vs Cone-Mask + Schur)
+    bi = granite_iso["v4_benchmark"]["methods"]
+    lines.append(r"\midrule")
+    for mk, label in [
+        ("cone_mask", r"\texttt{Granite Iso-Cone Mask} (Neg.)"),
+        ("cone_mask_schur", r"\texttt{Granite Iso-Cone+Schur} (Neg.)"),
+    ]:
+        gg = [_geomean(bi[mk][i]["ppl"]) for i in range(3)]
+        lines.append(f"{label} & --- & --- & --- & {gg[0]:.3f} & {gg[1]:.3f} & {gg[2]:.3f} \\\\")
 
-    return "\n\n".join(blocks)
+    lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table*}%", "}"])
+    return "\n".join(lines)
 
 
 def main() -> None:
-    summary = json.loads((RESULTS_DIR / "wemg_v3_summary.json").read_text(encoding="utf-8"))
-    raw_models = {
-        k: json.loads((RESULTS_DIR / f"{k}.json").read_text(encoding="utf-8"))
-        for k in ["qwen2.5", "smollm2", "pythia", "olmoe"]
-    }
-    bpe_stats = inspect_byte_bpe_fragments()
-    print("Tokenizer isolated partial-UTF8 fragment counts:", bpe_stats)
+    olmoe = json.loads((RESULTS / "v4_olmoe.json").read_text(encoding="utf-8"))
+    granite = json.loads((RESULTS / "v4_granite.json").read_text(encoding="utf-8"))
+    granite_iso = json.loads((RESULTS / "v4_granite_run1_iso.json").read_text(encoding="utf-8"))
+    v3 = json.loads((RESULTS / "wemg_v3_summary.json").read_text(encoding="utf-8"))
 
-    header = "\n".join([
-        "% Auto-generated by paper/build_tables.py from results/wemg_v3_summary.json",
-        f"% Tokenizer partial-UTF8 vocab counts: {json.dumps(bpe_stats)}",
+    blocks = [
+        "% Auto-generated by paper/build_tables.py -- DO NOT EDIT BY HAND",
+        build_table_tomography(olmoe, granite),
         "",
-    ])
-    body = "\n\n".join([
-        build_table1(summary),
-        build_table2(summary),
-        build_table3(summary),
-        build_appendix_tables(raw_models, summary),
+        build_table_main_pruning(olmoe, granite),
         "",
-    ])
-    full_tex = header + body
-
-    # Enforce zero \ufffd and pure ASCII for arXiv pdflatex safety
-    assert "\ufffd" not in full_tex, "Found raw replacement character in generated LaTeX!"
-    non_ascii = [(i, ch) for i, ch in enumerate(full_tex) if ord(ch) >= 128]
-    assert not non_ascii, f"Found non-ASCII characters in generated LaTeX: {non_ascii[:5]}"
-
-    OUT_TEX.write_text(full_tex, encoding="utf-8")
-    print(f"Wrote {OUT_TEX} ({len(full_tex)} bytes, 100% pure ASCII, 0 \\ufffd).")
+        build_table_loo(olmoe, granite),
+        "",
+        build_table_dense(v3),
+        "",
+        build_table_appendix_ablation(olmoe, granite, granite_iso),
+        "",
+    ]
+    text = "\n".join(blocks)
+    non_ascii = [c for c in text if ord(c) >= 128]
+    assert not non_ascii, f"Non-ASCII detected: {non_ascii[:10]}"
+    OUT_TEX.write_text(text, encoding="utf-8")
+    print(f"Wrote {OUT_TEX} ({len(text):,} bytes, strictly ASCII).")
 
 
 if __name__ == "__main__":
