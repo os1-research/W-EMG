@@ -107,8 +107,8 @@ def _live_sinks_from_moments(
     return mask, mean_abs, cv_live
 
 
-def _wilcoxon_greater(a: list[float], b: list[float]) -> float:
-    """One-sided Wilcoxon signed-rank test p-value for H1: median(a - b) > 0."""
+def _wilcoxon_signed_rank(a: list[float], b: list[float], alternative: str) -> float:
+    """Paired Wilcoxon signed-rank test p-value for H0: median(a - b) = 0."""
     if len(a) < 3 or len(a) != len(b):
         return 1.0
     diff = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
@@ -117,8 +117,18 @@ def _wilcoxon_greater(a: list[float], b: list[float]) -> float:
         return 1.0
     from scipy.stats import wilcoxon
 
-    res = wilcoxon(nonzero, alternative="greater")
+    res = wilcoxon(nonzero, alternative=alternative)
     return float(res.pvalue)
+
+
+def _wilcoxon_greater(a: list[float], b: list[float]) -> float:
+    """One-sided Wilcoxon signed-rank test p-value for H1: median(a - b) > 0."""
+    return _wilcoxon_signed_rank(a, b, alternative="greater")
+
+
+def _wilcoxon_two_sided(a: list[float], b: list[float]) -> float:
+    """Two-sided Wilcoxon signed-rank test p-value for H1: median(a - b) != 0."""
+    return _wilcoxon_signed_rank(a, b, alternative="two-sided")
 
 
 def _bootstrap_median_ci95(vals: list[float], n_boot: int = 1000, seed: int = 42) -> list[float]:
@@ -738,6 +748,8 @@ def run_reverse_clamp_study(
             "dormant_median_wakeup_ratio": float(np.median([r["wakeup_ratio_vs_std"] for r in dorm_test_20])) if dorm_test_20 else 0.0,
             "wilcoxon_p_wakeup_vs_std": _wilcoxon_greater(dorm_wake_vals, dorm_std_vals),
             "wilcoxon_p_wakeup_vs_rand": _wilcoxon_greater(dorm_wake_vals, dorm_rand_vals),
+            "wilcoxon_p_wakeup_vs_std_two_sided": _wilcoxon_two_sided(dorm_wake_vals, dorm_std_vals),
+            "wilcoxon_p_wakeup_vs_rand_two_sided": _wilcoxon_two_sided(dorm_wake_vals, dorm_rand_vals),
             "dead_median_act_std": float(np.median([r["act_std"] for r in test_dead_group])) if test_dead_group else 0.0,
             "dead_median_act_random": float(np.median([r["act_random"] for r in test_dead_group])) if test_dead_group else 0.0,
             "dead_median_act_wakeup": float(np.median([r["act_wakeup"] for r in test_dead_group])) if test_dead_group else 0.0,
@@ -759,6 +771,7 @@ def run_reverse_clamp_study(
             "unigram_silent_median_continuous_clamp_ci95": _bootstrap_median_ci95(uni_cont_vals),
             "unigram_silent_median_synergy": float(np.median([r["and_gate_synergy"] for r in test_unigram_silent])) if test_unigram_silent else 0.0,
             "wilcoxon_p_4tok_vs_pos_matched_single": _wilcoxon_greater(uni_ctx_vals, uni_single_vals),
+            "wilcoxon_p_4tok_vs_pos_matched_single_two_sided": _wilcoxon_two_sided(uni_ctx_vals, uni_single_vals),
             "all_tested_median_single_max": float(np.median([r["act_single_max"] for r in unique_items])) if unique_items else 0.0,
             "all_tested_median_context_4tok": float(np.median([r["act_context_4tok"] for r in unique_items])) if unique_items else 0.0,
             "all_tested_median_continuous_clamp": float(np.median([r["act_continuous_clamp"] for r in unique_items])) if unique_items else 0.0,

@@ -44,32 +44,32 @@ Sparsity & Method (Data Regime) & WT2 & Code & Math & GeoMean & WT2 & Code & Mat
 \midrule
 0\% & Unpruned Baseline & 10.209 & 3.040 & 4.600 & 5.226 & 7.774 & 2.936 & 2.772 & 3.984 \\
 \midrule
-\multirow{8}{*}{12.5\%} & \texttt{REAP-WT2} (Ext.\ Cal.) & 10.738 & 7.894 & 5.245 & 7.633 & 8.640 & 3.852 & 2.969 & 4.623 \\
+\multirow{8}{*}{12.5\%} & \texttt{REAP-WT2} (Ext.\ Cal.) & 10.721 & 7.586 & 5.189 & 7.500 & 8.640 & 3.852 & 2.969 & 4.623 \\
  & \texttt{AIMER (2026)} (0-Fwd) & 13.972 & 3.329 & 4.799 & \underline{\textbf{6.066}} & 9.488 & 3.183 & 3.007 & 4.495 \\
  & Frobenius Norm (0-Fwd) & 17.656 & 3.550 & 5.442 & 6.987 & 10.250 & 3.341 & 3.288 & 4.829 \\
- & \texttt{Analytic-SFE} (0-Fwd, Ours) & 16.755 & 3.554 & 5.340 & 6.826 & 11.900 & 3.472 & 3.286 & 5.140 \\
- & \texttt{Vocab-Cone} (0-Fwd, Ours) & 14.411 & 7.767 & 6.280 & 8.891 & 11.028 & 4.405 & 3.522 & 5.551 \\
+ & \texttt{Analytic-SFE} (0-Fwd, Ours) & 15.899 & 3.304 & 5.029 & 6.417 & 11.900 & 3.472 & 3.286 & 5.140 \\
+ & \texttt{Vocab-Cone} (0-Fwd, Ours) & 13.205 & 8.734 & 6.206 & 8.945 & 11.028 & 4.405 & 3.522 & 5.551 \\
  & Random (10 seeds Mean) & 13.198 & 3.539 & 5.335 & 6.293 & 11.401 & 3.684 & 3.607 & 5.331 \\
- & \texttt{Self-Prior REAP} (0-Ext, Ours) & 14.258 & 3.222 & 5.375 & 6.274 & 9.433 & 3.220 & 2.906 & 4.452 \\
- & \textbf{\texttt{Self-Prior Mask}} (0-Ext, Ours) & 13.467 & 3.284 & 5.501 & 6.242 & 9.153 & 3.215 & 2.930 & \underline{\textbf{4.418}} \\
+ & \texttt{Self-Prior REAP} (1k, 0-Ext, Ours) & 15.055 & 3.198 & 5.480 & 6.414 & 9.349 & 3.198 & 2.880 & \underline{\textbf{4.416}} \\
+ & \textbf{\texttt{Self-Prior Mask}} (1k, 0-Ext, Ours) & 13.828 & 3.183 & 5.528 & 6.243 & 9.153 & 3.215 & 2.930 & 4.418 \\
 \midrule
-\multirow{8}{*}{25.0\%} & \texttt{REAP-WT2} (Ext.\ Cal.) & 13.384 & 11.063 & 6.284 & 9.763 & 11.432 & 5.209 & 3.322 & 5.827 \\
- & \texttt{AIMER (2026)} (0-Fwd) & 20.047 & 4.273 & 5.663 & \underline{\textbf{7.857}} & 84.300 & 8.927 & 7.280 & 17.629 \\
+\multirow{8}{*}{25.0\%} & \texttt{REAP-WT2} (Ext.\ Cal.) & 12.337 & 11.347 & 5.906 & 9.385 & 11.432 & 5.209 & 3.322 & 5.827 \\
+ & \texttt{AIMER (2026)} (0-Fwd) & 20.047 & 4.273 & 5.663 & 7.857 & 84.300 & 8.927 & 7.280 & 17.629 \\
  & Frobenius Norm (0-Fwd) & 41.764 & 6.035 & 10.171 & 13.687 & 16.421 & 4.463 & 4.473 & 6.895 \\
- & \texttt{Analytic-SFE} (0-Fwd, Ours) & 41.417 & 6.070 & 10.243 & 13.707 & 40.320 & 5.551 & 5.603 & 10.783 \\
- & \texttt{Vocab-Cone} (0-Fwd, Ours) & 23.937 & 45.813 & 11.190 & 23.066 & 18.625 & 5.935 & 5.486 & 8.464 \\
+ & \texttt{Analytic-SFE} (0-Fwd, Ours) & 31.385 & 4.515 & 7.054 & 9.998 & 40.320 & 5.551 & 5.603 & 10.783 \\
+ & \texttt{Vocab-Cone} (0-Fwd, Ours) & 21.572 & 27.290 & 9.519 & 17.762 & 18.625 & 5.935 & 5.486 & 8.464 \\
  & Random (10 seeds Mean) & 18.809 & 4.469 & 6.417 & 8.140 & 26.373 & 8.919 & 6.321 & 11.414 \\
- & \texttt{Self-Prior REAP} (0-Ext, Ours) & 24.986 & 3.737 & 7.568 & 8.907 & 12.912 & 3.777 & 3.228 & 5.400 \\
- & \textbf{\texttt{Self-Prior Mask}} (0-Ext, Ours) & 21.479 & 3.627 & 7.560 & 8.382 & 11.656 & 3.695 & 3.165 & \underline{\textbf{5.146}} \\
+ & \texttt{Self-Prior REAP} (1k, 0-Ext, Ours) & 23.191 & 3.610 & 7.806 & 8.678 & 12.714 & 3.829 & 3.314 & 5.443 \\
+ & \textbf{\texttt{Self-Prior Mask}} (1k, 0-Ext, Ours) & 17.734 & 3.450 & 6.792 & \underline{\textbf{7.462}} & 11.656 & 3.695 & 3.165 & \underline{\textbf{5.146}} \\
 \midrule
-\multirow{8}{*}{37.5\%} & \texttt{REAP-WT2} (Ext.\ Cal.) & 19.126 & 27.526 & 9.681 & 17.210 & 17.311 & 7.256 & 4.885 & 8.498 \\
+\multirow{8}{*}{37.5\%} & \texttt{REAP-WT2} (Ext.\ Cal.) & 16.244 & 15.724 & 8.081 & 12.732 & 17.311 & 7.256 & 4.885 & 8.498 \\
  & \texttt{AIMER (2026)} (0-Fwd) & 36.192 & 8.556 & 9.529 & 14.343 & 590.101 & 87.615 & 53.810 & 140.645 \\
  & Frobenius Norm (0-Fwd) & 102.378 & 69.910 & 30.682 & 60.331 & 40.885 & 8.287 & 8.679 & 14.327 \\
- & \texttt{Analytic-SFE} (0-Fwd, Ours) & 99.609 & 65.039 & 30.287 & 58.109 & 617.143 & 33.129 & 45.339 & 97.504 \\
- & \texttt{Vocab-Cone} (0-Fwd, Ours) & 99.948 & 441.402 & 56.684 & 135.734 & 37.153 & 12.689 & 10.472 & 17.028 \\
+ & \texttt{Analytic-SFE} (0-Fwd, Ours) & 96.371 & 14.010 & 19.402 & 29.699 & 617.143 & 33.129 & 45.339 & 97.504 \\
+ & \texttt{Vocab-Cone} (0-Fwd, Ours) & 56.008 & 152.724 & 24.873 & 59.698 & 37.153 & 12.689 & 10.472 & 17.028 \\
  & Random (10 seeds Mean) & 34.494 & 6.710 & 9.836 & 13.155 & 279.037 & 134.287 & 42.662 & 116.926 \\
- & \texttt{Self-Prior REAP} (0-Ext, Ours) & 48.197 & 4.528 & 14.569 & 14.704 & 19.346 & 4.963 & 3.997 & 7.267 \\
- & \textbf{\texttt{Self-Prior Mask}} (0-Ext, Ours) & 36.687 & 4.323 & 11.223 & \underline{\textbf{12.119}} & 16.816 & 4.993 & 3.904 & \underline{\textbf{6.895}} \\
+ & \texttt{Self-Prior REAP} (1k, 0-Ext, Ours) & 41.772 & 4.484 & 13.846 & 13.739 & 18.869 & 5.024 & 3.939 & 7.201 \\
+ & \textbf{\texttt{Self-Prior Mask}} (1k, 0-Ext, Ours) & 28.016 & 3.807 & 8.413 & \underline{\textbf{9.645}} & 16.816 & 4.993 & 3.904 & \underline{\textbf{6.895}} \\
 \bottomrule
 \end{tabular}%
 }
@@ -79,7 +79,7 @@ Sparsity & Method (Data Regime) & WT2 & Code & Math & GeoMean & WT2 & Code & Mat
 \newcommand{\wemgTableLooAudit}{%
 \begin{table}[t]
 \centering
-\caption{Single-expert Leave-One-Out (LOO) $\Delta\mathrm{NLL}$ correlation audit ($2,044$ \texttt{WikiText-2} tokens across early, middle, and late layers). Pooling across layers creates Simpson's-paradox inflation (e.g.\ \texttt{Granite} \texttt{Analytic-SFE} $+0.327$ pooled vs.\ $+0.024$ within-layer) because layer mean $\Delta\mathrm{NLL}$ increases $20\times$ from Layer 1 ($+0.00028$) to Layer 30 ($+0.00550$). \texttt{Self-Prior REAP} retains positive within-layer correlation across all three \texttt{Granite} depths ($\bar{\rho}=+0.175$).}
+\caption{Single-expert Leave-One-Out (LOO) $\Delta\mathrm{NLL}$ correlation audit ($2,044$ \texttt{WikiText-2} tokens across early, middle, and late layers). Pooling across layers creates Simpson's-paradox inflation (e.g.\ \texttt{Granite} \texttt{Analytic-SFE} $+0.327$ pooled vs.\ $+0.024$ within-layer) because layer mean $\Delta\mathrm{NLL}$ increases $20\times$ from Layer 1 ($+0.00028$) to Layer 30 ($+0.00550$). \texttt{Self-Prior REAP} retains positive within-layer correlation across all three \texttt{Granite} depths ($\bar{\rho}=+0.178$).}
 \label{tab:loo}
 \scriptsize
 \setlength{\tabcolsep}{4.5pt}
@@ -87,14 +87,14 @@ Sparsity & Method (Data Regime) & WT2 & Code & Math & GeoMean & WT2 & Code & Mat
 \toprule
 Model & Criterion & Early $\rho$ & Mid $\rho$ & Late $\rho$ & Mean Within-Layer $\bar{\rho}$ & Pooled $\rho_{\mathrm{pool}}$ \\
 \midrule
-\multirow{6}{*}{\texttt{OLMoE} (L1/8/14)} & \texttt{Self-Prior REAP} & -0.026 & +0.043 & +0.081 & +0.033 & +0.216 \\
- & \texttt{Analytic-SFE} & +0.001 & -0.027 & +0.241 & +0.072 & +0.230 \\
- & \texttt{Own-Cone-SFE} & +0.020 & -0.048 & +0.213 & +0.062 & +0.228 \\
- & \texttt{Vocab-Embed Gram} & -0.025 & +0.023 & +0.339 & +0.112 & +0.235 \\
+\multirow{6}{*}{\texttt{OLMoE} (L1/8/14)} & \texttt{Self-Prior REAP} & -0.055 & -0.004 & +0.028 & -0.010 & +0.184 \\
+ & \texttt{Analytic-SFE} & +0.021 & -0.068 & +0.209 & +0.054 & +0.225 \\
+ & \texttt{Own-Cone-SFE} & +0.035 & -0.027 & -0.033 & -0.008 & +0.205 \\
+ & \texttt{Vocab-Embed Gram} & -0.030 & +0.198 & +0.290 & +0.153 & +0.242 \\
  & Frobenius Norm & +0.002 & -0.014 & +0.239 & +0.075 & +0.221 \\
- & \texttt{-AIMER (2026)} & +0.004 & +0.233 & +0.153 & +0.130 & +0.173 \\
+ & \texttt{-AIMER (2026)} & +0.003 & +0.233 & +0.153 & +0.130 & +0.173 \\
 \midrule
-\multirow{6}{*}{\texttt{Granite} (L1/16/30)} & \texttt{Self-Prior REAP} & +0.206 & +0.105 & +0.214 & +0.175 & +0.364 \\
+\multirow{6}{*}{\texttt{Granite} (L1/16/30)} & \texttt{Self-Prior REAP} & +0.219 & +0.081 & +0.233 & +0.178 & +0.361 \\
  & \texttt{Analytic-SFE} & +0.218 & +0.037 & -0.182 & +0.024 & +0.327 \\
  & \texttt{Own-Cone-SFE} & +0.162 & +0.182 & -0.079 & +0.088 & +0.360 \\
  & \texttt{Vocab-Embed Gram} & +0.214 & -0.106 & -0.153 & -0.015 & +0.321 \\
@@ -108,14 +108,14 @@ Model & Criterion & Early $\rho$ & Mid $\rho$ & Late $\rho$ & Mean Within-Layer 
 \newcommand{\wemgTableDenseSummary}{%
 \begin{table*}[t]
 \centering
-\caption{Dense weight-space diagnostics summary across three dense architectures (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}). Two-sided exact Wilcoxon signed-rank tests confirm contextual wake-up without any clinical death ($0.0\%$), alongside sharp late-vs-early depth duality ($r=0.860$--$0.988$ vs.\ $0.191$--$0.318$) and zero static sink detection prior to runtime micro-pass ($N_{\mathrm{sink}}^{\mathrm{static}}=0$).}
+\caption{Dense weight-space diagnostics summary across three dense architectures (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}). One-sided Wilcoxon signed-rank tests ($H_1$: wake-up $>$ baseline; exact symmetric two-sided $p_{\mathrm{two}} = 2p_{\mathrm{one}}$) confirm continuous Reverse-Clamp contextual unlock without clinical neuron death ($0.0\%$), alongside sharp late-vs-early depth duality ($r=0.860$--$0.988$ vs.\ $0.191$--$0.318$) and zero static sink detection prior to runtime micro-pass ($N_{\mathrm{sink}}^{\mathrm{static}}=0$).}
 \label{tab:dense}
 \scriptsize
 \setlength{\tabcolsep}{4pt}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{lccccccc}
 \toprule
-Model (Norm / Act.) & Neurons & Scan (s) & Sinks (Static / Live) & Death / Unlock & Wakeup Ratio ($p_{\mathrm{two}}$) & Late $r$ [95\% CI] & Early $r$ \\
+Model (Norm / Act.) & Neurons & Scan (s) & Sinks (Static / Live) & Death / Cont.\ Unlock & Wakeup Ratio ($p_{\mathrm{one}}$) & Late $r$ [95\% CI] & Early $r$ \\
 \midrule
 \texttt{Qwen2.5-1.5B} (\texttt{SwiGLU}) & 250,880 & 173.76 & 0 / 54 & 0.0\% / 91.7\% & 3.58$\times$ ($3.54\times 10^{-4}$) & 0.942 [0.931, 0.951] & 0.310 \\
 \texttt{SmolLM2-1.7B} (\texttt{SwiGLU}) & 196,608 & 31.74 & 0 / 13 & 0.0\% / 100.0\% & 2.33$\times$ ($1.81\times 10^{-5}$) & 0.860 [0.841, 0.880] & 0.191 \\
@@ -129,7 +129,7 @@ Model (Norm / Act.) & Neurons & Scan (s) & Sinks (Static / Live) & Death / Unloc
 \newcommand{\wemgTableFullAblation}{%
 \begin{table*}[t]
 \centering
-\caption{Complete Appendix Comparison: All 11 evaluated MoE pruning criteria across \texttt{OLMoE-1B-7B} and \texttt{Granite-3.1-3B}, plus \texttt{Granite} isotropic-sphere closed-form Schur absorption negative ablation (bottom; higher PPL vs.\ unabsorbed \texttt{Cone-Mask} at every sparsity).}
+\caption{Complete Appendix Comparison: All 12 evaluated MoE pruning configurations across \texttt{OLMoE-1B-7B} and \texttt{Granite-3.1-3B}, plus \texttt{Granite} isotropic-sphere closed-form Schur absorption negative ablation (bottom; higher PPL vs.\ unabsorbed \texttt{Cone-Mask} at every sparsity).}
 \label{tab:full_ablation}
 \scriptsize
 \setlength{\tabcolsep}{4.5pt}
@@ -137,17 +137,18 @@ Model (Norm / Act.) & Neurons & Scan (s) & Sinks (Static / Live) & Death / Unloc
 \toprule
 Method & \texttt{OLMoE} 12.5\% & \texttt{OLMoE} 25\% & \texttt{OLMoE} 37.5\% & \texttt{Gran.} 12.5\% & \texttt{Gran.} 25\% & \texttt{Gran.} 37.5\% \\
 \midrule
-\texttt{REAP-WT2} (Ext.\ Cal.) & 7.633 & 9.763 & 17.210 & 4.623 & 5.827 & 8.498 \\
+\texttt{REAP-WT2} (Ext.\ Cal.) & 7.500 & 9.385 & 12.732 & 4.623 & 5.827 & 8.498 \\
 \texttt{AIMER (2026)} (0-Fwd) & 6.066 & 7.857 & 14.343 & 4.495 & 17.629 & 140.645 \\
 Frobenius Norm (0-Fwd) & 6.987 & 13.687 & 60.331 & 4.829 & 6.895 & 14.327 \\
-\texttt{Analytic-SFE} (0-Fwd) & 6.826 & 13.707 & 58.109 & 5.140 & 10.783 & 97.504 \\
-\texttt{Uncond-SFE} (0-Fwd) & 6.883 & 13.826 & 49.775 & 5.149 & 18.738 & 122.224 \\
-\texttt{Uncond-Gram} (0-Fwd) & 7.244 & 13.620 & 46.970 & 5.156 & 12.980 & 98.859 \\
-\texttt{Own-Cone-SFE} (0-Fwd) & 7.026 & 14.010 & 51.913 & 5.372 & 9.425 & 41.893 \\
-\texttt{Vocab-Cone} (0-Fwd) & 8.891 & 23.066 & 135.734 & 5.551 & 8.464 & 17.028 \\
+\texttt{Analytic-SFE} (0-Fwd) & 6.417 & 9.998 & 29.699 & 5.140 & 10.783 & 97.504 \\
+\texttt{Uncond-SFE} (0-Fwd) & 6.369 & 9.023 & 20.726 & 5.149 & 18.738 & 122.224 \\
+\texttt{Uncond-Gram} (0-Fwd) & 6.365 & 8.998 & 16.498 & 5.156 & 12.980 & 98.859 \\
+\texttt{Own-Cone-SFE} (0-Fwd) & 5.976 & 7.681 & 11.646 & 5.372 & 9.425 & 41.893 \\
+\texttt{Vocab-Cone} (0-Fwd) & 8.945 & 17.762 & 59.698 & 5.551 & 8.464 & 17.028 \\
 Random (10-seed Mean) & 6.293 & 8.140 & 13.155 & 5.331 & 11.414 & 116.926 \\
-\texttt{Self-Prior REAP} (0-Ext) & 6.274 & 8.907 & 14.704 & 4.452 & 5.400 & 7.267 \\
-\textbf{\texttt{Self-Prior Mask}} (0-Ext) & 6.242 & 8.382 & 12.119 & 4.418 & 5.146 & 6.895 \\
+\texttt{Self-Prior REAP} (1k, 0-Ext) & 6.414 & 8.678 & 13.739 & 4.416 & 5.443 & 7.201 \\
+\texttt{Self-Prior REAP} (4k, 0-Ext) & 6.334 & 8.734 & 13.349 & 4.452 & 5.400 & 7.267 \\
+\textbf{\texttt{Self-Prior Mask}} (1k, 0-Ext) & 6.243 & 7.462 & 9.645 & 4.418 & 5.146 & 6.895 \\
 \midrule
 \texttt{Granite Iso-Cone Mask} (Neg.) & --- & --- & --- & 5.811 & 13.338 & 80.331 \\
 \texttt{Granite Iso-Cone+Schur} (Neg.) & --- & --- & --- & 5.864 & 14.812 & 114.831 \\

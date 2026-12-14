@@ -418,10 +418,20 @@ class ModelAdapter:
             for e_idx in range(self.num_experts):
                 gu_e = gu[e_idx]
                 dn_e = dn[e_idx]
-                if gu_e.shape[0] == self.hidden_size and gu_e.shape[1] == 2 * self.intermediate_size:
+                dn_is_in_out = (
+                    dn_e.shape[0] == self.intermediate_size
+                    and dn_e.shape[1] == self.hidden_size
+                    and self.intermediate_size != self.hidden_size
+                )
+                if self.hidden_size != 2 * self.intermediate_size:
+                    gu_is_in_out = gu_e.shape[0] == self.hidden_size and gu_e.shape[1] == 2 * self.intermediate_size
+                else:
+                    # Square gate_up_proj (e.g., OLMoE 2048x2048): infer layout from down_proj
+                    gu_is_in_out = dn_is_in_out
+                if gu_is_in_out:
                     gu_e = gu_e.t()
                 wg, wu = gu_e.chunk(2, dim=0)
-                if dn_e.shape[0] == self.intermediate_size and dn_e.shape[1] == self.hidden_size:
+                if dn_is_in_out:
                     dn_e = dn_e.t()
                 if device is not None:
                     wg, wu, dn_e = wg.to(device=device), wu.to(device=device), dn_e.to(device=device)
@@ -434,12 +444,13 @@ class ModelAdapter:
             dn = self._resolve_param(experts, "down_proj")
             for e_idx in range(self.num_experts):
                 wg, wu, dn_e = gp[e_idx], up[e_idx], dn[e_idx]
-                if wg.shape[0] == self.hidden_size and wg.shape[1] == self.intermediate_size:
-                    wg = wg.t()
-                if wu.shape[0] == self.hidden_size and wu.shape[1] == self.intermediate_size:
-                    wu = wu.t()
-                if dn_e.shape[0] == self.intermediate_size and dn_e.shape[1] == self.hidden_size:
-                    dn_e = dn_e.t()
+                if self.hidden_size != self.intermediate_size:
+                    if wg.shape[0] == self.hidden_size and wg.shape[1] == self.intermediate_size:
+                        wg = wg.t()
+                    if wu.shape[0] == self.hidden_size and wu.shape[1] == self.intermediate_size:
+                        wu = wu.t()
+                    if dn_e.shape[0] == self.intermediate_size and dn_e.shape[1] == self.hidden_size:
+                        dn_e = dn_e.t()
                 if device is not None:
                     wg, wu, dn_e = wg.to(device=device), wu.to(device=device), dn_e.to(device=device)
                 yield e_idx, wg.to(dtype), wu.to(dtype), dn_e.to(dtype)

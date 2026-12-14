@@ -177,13 +177,18 @@ def build_fig3_ablation_and_ratio(olmoe: dict, granite: dict) -> None:
 
     x = np.arange(len(cells))
     bars = ax1.bar(x, pct_gains, color=bar_cols, edgecolor="#222222", linewidth=0.7, alpha=0.9)
+    ax1.axhline(0.0, color="#222222", linewidth=0.8)
     for b_bar, val in zip(bars, pct_gains):
-        ax1.text(b_bar.get_x() + b_bar.get_width() / 2.0, val + 0.45, f"-{val:.1f}%", ha="center", va="bottom", fontsize=8.0, fontweight="bold")
+        lbl = f"-{val:.1f}%" if val >= 0.0 else f"+{-val:.2f}%"
+        if val >= 0.0:
+            ax1.text(b_bar.get_x() + b_bar.get_width() / 2.0, val + 0.55, lbl, ha="center", va="bottom", fontsize=8.0, fontweight="bold")
+        else:
+            ax1.text(b_bar.get_x() + b_bar.get_width() / 2.0, val - 0.55, lbl, ha="center", va="top", fontsize=7.6, fontweight="bold")
     ax1.set_xticks(x)
     ax1.set_xticklabels(cells)
-    ax1.set_ylim(0, max(pct_gains) + 3.5)
+    ax1.set_ylim(min(-3.5, min(pct_gains) - 2.5), max(pct_gains) + 4.5)
     ax1.set_ylabel("GeoMean PPL Reduction vs. Marginal REAP (%)")
-    ax1.set_title("(A) Mask-Aware vs. Marginal REAP on Identical 4,064 Self-Prior Tokens")
+    ax1.set_title("(A) Mask-Aware vs. Matched REAP on Identical 1,024 Hidden States/Layer")
     ax1.grid(axis="y", linestyle=":", alpha=0.45)
 
     # Panel B: Domain-normalized PPL/Baseline at 37.5% sparsity
@@ -305,7 +310,7 @@ def build_fig5_dense_diagnostics(v3: dict) -> None:
     ax2.set_xticklabels(dense_names)
     ax2.set_ylim(0.0, 5.1)
     ax2.set_ylabel("Live Coefficient of Variation / Kurtosis")
-    ax2.set_title("(B) Post-Attention Sinks: High Live CV vs. Low Static Kurtosis")
+    ax2.set_title("(B) Structural Sinks: High Live CV vs. Low Static Kurtosis")
     ax2.grid(axis="y", linestyle=":", alpha=0.45)
     ax2.legend(loc="upper right", frameon=True, facecolor="white")
 

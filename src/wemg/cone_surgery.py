@@ -354,6 +354,8 @@ def cone_mask_greedy(
     Y_full = cache["Y_full"]
     N = Y_full.shape[0]
     logits = cache["logits"]
+    Y_full_64 = Y_full.double()
+    a_norm = Y_full_64.pow(2).sum(dim=-1)  # [N]
     active = torch.ones(E, device=dev, dtype=torch.bool)
     pruned: list[int] = []
     mse_trace: list[float] = []
@@ -363,23 +365,41 @@ def cone_mask_greedy(
             logits, top_k=top_k, norm_topk_prob=norm_topk_prob, active_mask=active
         )
         Y_cur = _eval_subset_outputs_from_cache(cache, active)
-        sq_err_tok = (Y_full - Y_cur).pow(2).sum(dim=-1)  # [N]
+        sq_err_tok = (Y_full_64 - Y_cur.double()).pow(2).sum(dim=-1)  # [N]
         total_sq = float(sq_err_tok.sum().item())
+
+        if not norm_topk_prob:
+            Y_cur_64 = Y_cur.double()
+            b_dot = (Y_full_64 * Y_cur_64).sum(dim=-1)
+            c_norm = Y_cur_64.pow(2).sum(dim=-1)
+            p_cur = torch.softmax(logits.double().masked_fill(~active[None, :], -1e4), dim=-1)
 
         best_e = -1
         best_sq = math.inf
         cand_list = torch.where(active)[0].tolist()
         for e in cand_list:
             hit_tok = torch.where((top_cur == e).any(dim=-1))[0]
-            if len(hit_tok) == 0:
-                cand_sq = total_sq
+            if norm_topk_prob:
+                if len(hit_tok) == 0:
+                    cand_sq = total_sq
+                else:
+                    active[e] = False
+                    Y_cand_tok = _eval_subset_outputs_from_cache(cache, active, tok_subset=hit_tok)
+                    active[e] = True
+                    new_tok_sq = float((Y_full_64[hit_tok] - Y_cand_tok.double()).pow(2).sum().item())
+                    old_tok_sq = float(sq_err_tok[hit_tok].sum().item())
+                    cand_sq = total_sq - old_tok_sq + new_tok_sq
             else:
-                active[e] = False
-                Y_cand_tok = _eval_subset_outputs_from_cache(cache, active, tok_subset=hit_tok)
-                active[e] = True
-                new_tok_sq = float((Y_full[hit_tok] - Y_cand_tok).pow(2).sum().item())
-                old_tok_sq = float(sq_err_tok[hit_tok].sum().item())
-                cand_sq = total_sq - old_tok_sq + new_tok_sq
+                alpha = 1.0 / (1.0 - p_cur[:, e]).clamp_min(1e-12)
+                non_hit_sq_all = (a_norm - 2.0 * alpha * b_dot + (alpha * alpha) * c_norm).clamp_min(0.0)
+                if len(hit_tok) == 0:
+                    cand_sq = float(non_hit_sq_all.sum().item())
+                else:
+                    active[e] = False
+                    Y_cand_tok = _eval_subset_outputs_from_cache(cache, active, tok_subset=hit_tok)
+                    active[e] = True
+                    new_hit_sq = float((Y_full_64[hit_tok] - Y_cand_tok.double()).pow(2).sum().item())
+                    cand_sq = float(non_hit_sq_all.sum().item()) - float(non_hit_sq_all[hit_tok].sum().item()) + new_hit_sq
             if cand_sq < best_sq:
                 best_sq = cand_sq
                 best_e = e
@@ -516,7 +536,7 @@ def compute_analytic_sfe_score(
     """Tier-1 Zero-Forward Closed-Form RMSNorm-Coupled SwiGLU Expected Functional Energy.
 
     Under x ~ N(0, diag(gamma^2)), computes sqrt(sum_k ||W_down[:, k]||_2^2 * E[(SiLU(wg_eff,k . z) * (wu_eff,k . z))^2])
-    via exact 15-point Gauss-Hermite quadrature. Strictly invariant to SwiGLU column rescaling (W_u, W_d) -> (alpha W_u, W_d / alpha).
+    via 64-point Gauss-Hermite quadrature (<5e-5 relative error across a_k in [0, 5]). Strictly invariant to SwiGLU column rescaling (W_u, W_d) -> (alpha W_u, W_d / alpha).
     """
     wg = W_gate.float()
     wu = W_up.float()
@@ -531,7 +551,7 @@ def compute_analytic_sfe_score(
     dot = (wg * wu).sum(dim=-1).double()
     rho_k = (dot / (a_k * b_k + 1e-12)).clamp(-1.0, 1.0)
 
-    x_gh, w_gh = np.polynomial.hermite.hermgauss(15)
+    x_gh, w_gh = np.polynomial.hermite.hermgauss(64)
     z_q = torch.tensor(np.sqrt(2.0) * x_gh, dtype=torch.float64, device=wg.device)  # [Q]
     w_q = torch.tensor(w_gh / np.sqrt(np.pi), dtype=torch.float64, device=wg.device)  # [Q]
 
@@ -741,7 +761,7 @@ def compute_self_prior_reap_and_mask_orders(
     max_hidden_samples: int = 1024,
     seed: int = 42,
 ) -> dict[str, Any]:
-    """Compute Tier-2 Zero-External-Data Self-Prior REAP scores and Self-Prior Mask-Greedy elimination orders."""
+    """Compute Tier-2 Zero-External-Data Self-Prior REAP (matched 1024 & full) and Self-Prior Mask-Greedy orders."""
     L, E = adapter.num_layers, adapter.num_experts
     dev = adapter.run_device()
     hidden_cpu: dict[int, list[torch.Tensor]] = {l: [] for l in range(L)}
@@ -762,29 +782,36 @@ def compute_self_prior_reap_and_mask_orders(
         for h in handles:
             h.remove()
 
-    reap_sp = np.zeros((L, E), dtype=np.float64)
+    reap_sp_matched = np.zeros((L, E), dtype=np.float64)
+    reap_sp_full = np.zeros((L, E), dtype=np.float64)
     mask_orders: list[list[int]] = []
     rng = np.random.default_rng(seed)
+    total_positions = 0
+    used_samples = 0
 
     for l in range(L):
         h_all = torch.cat([t.reshape(-1, adapter.hidden_size) for t in hidden_cpu[l]], dim=0)
         hidden_cpu[l].clear()
         N_tok = h_all.shape[0]
+        total_positions = int(N_tok)
         W_R = adapter.get_moe_router_weight(l, device=dev, dtype=torch.float32)
 
-        # Exact Self-Prior REAP over all captured self-prior tokens in chunks to keep VRAM low
-        sal_l = np.zeros(E, dtype=np.float64)
-        for st in range(0, N_tok, 1024):
-            en = min(N_tok, st + 1024)
-            sal_l += _streaming_reap_layer(h_all[st:en].to(dev), W_R, adapter, l)
-        reap_sp[l] = sal_l / float(max(1, N_tok))
-
-        # Exact Mask-Greedy elimination on deterministically subsampled self-prior hidden states
+        # Deterministic subsample h_sub shared identically by Self-Prior Mask and Self-Prior REAP (matched budget)
         if N_tok > max_hidden_samples:
             sub_idx = torch.tensor(np.sort(rng.choice(N_tok, size=max_hidden_samples, replace=False)), dtype=torch.long)
             h_sub = h_all[sub_idx].to(device=dev, dtype=torch.float32)
         else:
             h_sub = h_all.to(device=dev, dtype=torch.float32)
+        used_samples = int(h_sub.shape[0])
+
+        reap_sp_matched[l] = _streaming_reap_layer(h_sub, W_R, adapter, l) / float(max(1, h_sub.shape[0]))
+
+        # Full-trajectory Self-Prior REAP across all N_tok positions in chunks
+        sal_l = np.zeros(E, dtype=np.float64)
+        for st in range(0, N_tok, 1024):
+            en = min(N_tok, st + 1024)
+            sal_l += _streaming_reap_layer(h_all[st:en].to(dev), W_R, adapter, l)
+        reap_sp_full[l] = sal_l / float(max(1, N_tok))
 
         ord_l, _ = cone_mask_greedy(
             h_sub,
@@ -801,9 +828,13 @@ def compute_self_prior_reap_and_mask_orders(
             torch.cuda.empty_cache()
 
     return {
-        "self_prior_reap_scores": reap_sp,
-        "self_prior_reap_orders": [np.argsort(reap_sp[l]).tolist() for l in range(L)],
+        "self_prior_reap_scores": reap_sp_matched,
+        "self_prior_reap_orders": [np.argsort(reap_sp_matched[l]).tolist() for l in range(L)],
+        "self_prior_reap_full_scores": reap_sp_full,
+        "self_prior_reap_full_orders": [np.argsort(reap_sp_full[l]).tolist() for l in range(L)],
         "self_prior_mask_orders": mask_orders,
+        "max_hidden_samples": used_samples,
+        "total_hidden_positions": total_positions,
     }
 
 
@@ -888,6 +919,7 @@ def run_4way_router_tomography(
         "prompt_len": prompt_len,
         "used_bos_prefix": bool(bos_prefix),
         "per_layer": per_layer_stats,
+        "records": records,
         "methods": {},
         "paired_wilcoxon_vs_wemg": {},
     }
@@ -1025,7 +1057,7 @@ def summarize_loo_audit(per_layer_rows: list[dict[str, Any]], base_nll: float) -
         all_dnll.extend(row["dnlls"])
         for k in score_keys:
             pooled_scores[k].extend(row["scores"][k])
-        clean_rows.append({k: v for k, v in row.items() if k not in ("dnlls", "scores")})
+        clean_rows.append(dict(row))
 
     overall: dict[str, Any] = {}
     for k in score_keys:
@@ -1276,6 +1308,7 @@ def run_v4_moe_benchmark(
     sp_res = compute_self_prior_reap_and_mask_orders(adapter, sp_batches, max_k_layer=max_k_layer)
     sp_sel_seconds = float(time.perf_counter() - t_sp1)
     orders["wemg_self_prior_reap_mask"] = sp_res["self_prior_reap_orders"]
+    orders["wemg_self_prior_reap_full_mask"] = sp_res["self_prior_reap_full_orders"]
     orders["wemg_self_prior_mask"] = sp_res["self_prior_mask_orders"]
 
     method_keys = [
@@ -1288,6 +1321,7 @@ def run_v4_moe_benchmark(
         "wemg_own_cone_sfe_mask",
         "wemg_vocab_cone_mask",
         "wemg_self_prior_reap_mask",
+        "wemg_self_prior_reap_full_mask",
         "wemg_self_prior_mask",
     ]
     methods_results: dict[str, list[dict[str, Any]]] = {k: [] for k in method_keys + ["random_10seeds_mask"]}
@@ -1315,6 +1349,10 @@ def run_v4_moe_benchmark(
     return {
         "eval_tokens": {d: n for d, (_, n) in domain_batches.items()},
         "self_prior_tokens": sp_toks,
+        "self_prior_num_seqs": 32,
+        "self_prior_seq_len": 128,
+        "self_prior_total_positions": sp_res["total_hidden_positions"],
+        "self_prior_mask_hidden_samples": sp_res["max_hidden_samples"],
         "self_prior_previews": sp_previews,
         "baseline_ppl": baseline_ppl,
         "sparsity_pcts": list(sparsity_pcts),

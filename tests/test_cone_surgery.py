@@ -371,3 +371,183 @@ def test_tier1_uncond_own_cone_and_tier2_self_prior():
     sp_res = compute_self_prior_reap_and_mask_orders(adapter, batches, max_k_layer=2, max_hidden_samples=32)
     assert sp_res["self_prior_reap_scores"].shape == (1, 6)
     assert len(sp_res["self_prior_mask_orders"][0]) == 2
+
+
+def test_hf_olmoe_and_granite_expert_parity():
+    """Verify exact HF output parity on square OLMoE gate_up_proj (48x48 & 2048x2048) and GraniteMoE."""
+    from transformers import GraniteMoeConfig, GraniteMoeForCausalLM, OlmoeConfig, OlmoeForCausalLM
+
+    class _DummyTok:
+        all_special_ids = [0, 1, 2]
+        added_tokens_decoder = {}
+        bos_token_id = 1
+        eos_token_id = 2
+
+        def decode(self, ids, skip_special_tokens=False):
+            return " ".join(str(x) for x in ids)
+
+    torch.manual_seed(11)
+    # 1) Tiny OLMoE (hidden_size=48, intermediate_size=24 -> square 48x48 gate_up_proj) + Granite (48, 16)
+    olmoe_tiny = OlmoeForCausalLM(
+        OlmoeConfig(
+            vocab_size=64,
+            hidden_size=48,
+            intermediate_size=24,
+            num_hidden_layers=1,
+            num_attention_heads=4,
+            num_key_value_heads=4,
+            num_local_experts=8,
+            num_experts_per_tok=2,
+            norm_topk_prob=False,
+        )
+    ).eval()
+    granite_tiny = GraniteMoeForCausalLM(
+        GraniteMoeConfig(
+            vocab_size=64,
+            hidden_size=48,
+            intermediate_size=16,
+            num_hidden_layers=1,
+            num_attention_heads=4,
+            num_key_value_heads=4,
+            num_local_experts=8,
+            num_experts_per_tok=2,
+            tie_word_embeddings=True,
+        )
+    ).eval()
+    # 2) Full OLMoE hidden dimensions (hidden_size=2048, intermediate_size=1024 -> 2048x2048 gate_up_proj)
+    olmoe_full = OlmoeForCausalLM(
+        OlmoeConfig(
+            vocab_size=64,
+            hidden_size=2048,
+            intermediate_size=1024,
+            num_hidden_layers=1,
+            num_attention_heads=16,
+            num_key_value_heads=16,
+            num_local_experts=4,
+            num_experts_per_tok=2,
+            norm_topk_prob=False,
+        )
+    ).eval()
+
+    for label, mdl in [("olmoe_tiny", olmoe_tiny), ("granite_tiny", granite_tiny), ("olmoe_full", olmoe_full)]:
+        adapter = ModelAdapter(label, mdl, _DummyTok())
+        X = torch.randn(10, adapter.hidden_size, dtype=torch.float32)
+        W_R = adapter.get_moe_router_weight(0, dtype=torch.float32)
+        y_adapter = eval_local_moe_outputs(
+            X, W_R, top_k=adapter.top_k, norm_topk_prob=adapter.norm_topk_prob, adapter=adapter, layer_idx=0
+        )["Y_full"]
+        with torch.no_grad():
+            y_hf = adapter._get_moe_block(0)(X.unsqueeze(0)).squeeze(0).float()
+        rel_err = float((y_adapter - y_hf).norm() / (y_hf.norm() + 1e-12))
+        assert rel_err < 1e-5, f"{label} rel_err={rel_err}"
+
+        mask_pairs = [(0, 0), (0, 2)]
+        active = torch.ones(adapter.num_experts, dtype=torch.bool)
+        active[[0, 2]] = False
+        y_masked_local = eval_local_moe_outputs(
+            X,
+            W_R,
+            top_k=adapter.top_k,
+            norm_topk_prob=adapter.norm_topk_prob,
+            active_mask=active,
+            adapter=adapter,
+            layer_idx=0,
+        )["Y_full"]
+        with torch.no_grad(), adapter.mask_moe_experts(mask_pairs):
+            y_masked_hf = adapter._get_moe_block(0)(X.unsqueeze(0)).squeeze(0).float()
+        masked_err = float((y_masked_local - y_masked_hf).norm() / (y_masked_hf.norm() + 1e-12))
+        assert masked_err < 1e-5, f"{label} masked_err={masked_err}"
+
+
+def test_cone_mask_greedy_exact_parity_both_renorm_modes():
+    """Verify exact brute-force greedy parity for both norm_topk_prob=False (OLMoE) and True (Granite)."""
+    import pytest
+    from wemg.cone_surgery import compute_native_router_weights
+
+    def _brute_force_greedy(X: torch.Tensor, W_R: torch.Tensor, W_g: torch.Tensor, W_u: torch.Tensor, W_d: torch.Tensor, top_k: int, norm_topk_prob: bool, k_prune: int):
+        E = W_R.shape[0]
+        N = X.shape[0]
+        F_e = torch.stack(
+            [(F.silu(X @ W_g[e].t()) * (X @ W_u[e].t())) @ W_d[e].t() for e in range(E)],
+            dim=1,
+        )  # [N, E, d]
+        logits = X @ W_R.t()
+        _, _, gates_full = compute_native_router_weights(logits, top_k=top_k, norm_topk_prob=norm_topk_prob)
+        Y_full = torch.einsum("ne,ned->nd", gates_full, F_e).double()
+        active = torch.ones(E, dtype=torch.bool)
+        pruned, trace = [], []
+        for _ in range(k_prune):
+            best_e, best_mse = -1, math.inf
+            for e in torch.where(active)[0].tolist():
+                active[e] = False
+                _, _, g_cand = compute_native_router_weights(logits, top_k=top_k, norm_topk_prob=norm_topk_prob, active_mask=active)
+                Y_cand = torch.einsum("ne,ned->nd", g_cand, F_e).double()
+                mse = float((Y_full - Y_cand).pow(2).sum().item() / float(N))
+                active[e] = True
+                if mse < best_mse:
+                    best_mse = mse
+                    best_e = e
+            active[best_e] = False
+            pruned.append(int(best_e))
+            trace.append(best_mse)
+        return pruned, trace
+
+    for norm_topk_prob in (False, True):
+        for (E, K, steps, N, n_seeds) in [(8, 2, 3, 16, 50), (64, 8, 3, 64, 10)]:
+            d = 12 if E == 8 else 16
+            I = 8
+            for sd in range(n_seeds):
+                g = torch.Generator().manual_seed(5000 + sd + (1000 if norm_topk_prob else 0))
+                X = F.normalize(torch.randn((N, d), generator=g), dim=-1) * math.sqrt(d)
+                W_R = torch.randn((E, d), generator=g) * 0.6
+                W_g = torch.randn((E, I, d), generator=g) * 0.2
+                W_u = torch.randn((E, I, d), generator=g) * 0.2
+                W_d = torch.randn((E, d, I), generator=g) * 0.2
+
+                got_ord, got_tr = cone_mask_greedy(
+                    X, W_R, W_g, W_u, W_d, top_k=K, norm_topk_prob=norm_topk_prob, k_prune=steps
+                )
+                ref_ord, ref_tr = _brute_force_greedy(X, W_R, W_g, W_u, W_d, top_k=K, norm_topk_prob=norm_topk_prob, k_prune=steps)
+                assert got_ord == ref_ord, f"mode={norm_topk_prob} shape={(E,K,N)} seed={sd}: {got_ord} != {ref_ord}"
+                assert got_tr == pytest.approx(ref_tr, rel=1e-3, abs=1e-7)
+
+
+def test_self_prior_matched_budget_and_tomography_records():
+    """Verify matched-budget Self-Prior REAP, tomography records preservation, and LOO raw array preservation."""
+    from wemg.cone_surgery import run_4way_router_tomography, summarize_loo_audit
+
+    adapter = _build_tiny_mock_moe_adapter()
+    dev = torch.device("cpu")
+
+    # Extend tiny mock model.forward to support output_router_logits=True
+    orig_fwd = adapter.model.forward
+
+    def fwd_with_router(input_ids=None, attention_mask=None, output_router_logits=False, use_cache=False):
+        out = orig_fwd(input_ids=input_ids, attention_mask=attention_mask, use_cache=use_cache)
+        if output_router_logits:
+            h = adapter.model.embed(input_ids)
+            out.router_logits = tuple(lyr.mlp.router(h) for lyr in adapter.model.layers)
+        return out
+
+    adapter.model.forward = fwd_with_router
+
+    batches, _, _ = generate_self_prior_batches(adapter, dev, num_seqs=6, seq_len=12, batch_size=3, seed=7)
+    sp_res = compute_self_prior_reap_and_mask_orders(adapter, batches, max_k_layer=2, max_hidden_samples=16, seed=42)
+    assert sp_res["max_hidden_samples"] == 16
+    assert sp_res["total_hidden_positions"] == 72
+    assert sp_res["self_prior_reap_scores"].shape == (1, 6)
+    assert sp_res["self_prior_reap_full_scores"].shape == (1, 6)
+    assert len(sp_res["self_prior_reap_full_orders"][0]) == 6
+
+    tomo = run_4way_router_tomography(adapter, device=dev, experts_per_layer=4, prompt_len=6)
+    assert len(tomo["records"]) == tomo["total_experts_tested"] == 4
+    wemg_vals = [r["wemg_rmsnorm"] for r in tomo["records"]]
+    wu_vals = [r["expertlens_wu"] for r in tomo["records"]]
+    assert abs(tomo["paired_wilcoxon_vs_wemg"]["expertlens_wu"]["two_sided_p"] - two_sided_wilcoxon(wemg_vals, wu_vals)) < 1e-12
+
+    fake_rows = [
+        {"layer": 0, "mean_delta_nll": 0.1, "spearman_a": 0.5, "dnlls": [0.1, 0.2, 0.3], "scores": {"a": [1.0, 2.0, 3.0]}},
+    ]
+    loo = summarize_loo_audit(fake_rows, base_nll=1.0)
+    assert loo["per_layer"][0]["dnlls"] == [0.1, 0.2, 0.3]
+    assert loo["per_layer"][0]["scores"]["a"] == [1.0, 2.0, 3.0]

@@ -112,8 +112,8 @@ def build_table_main_pruning(olmoe: dict, granite: dict) -> str:
         ("wemg_analytic_sfe_mask", r"\texttt{Analytic-SFE} (0-Fwd, Ours)", True),
         ("wemg_vocab_cone_mask", r"\texttt{Vocab-Cone} (0-Fwd, Ours)", True),
         ("random_10seeds_mask", r"Random (10 seeds Mean)", True),
-        ("wemg_self_prior_reap_mask", r"\texttt{Self-Prior REAP} (0-Ext, Ours)", True),
-        ("wemg_self_prior_mask", r"\textbf{\texttt{Self-Prior Mask}} (0-Ext, Ours)", True),
+        ("wemg_self_prior_reap_mask", r"\texttt{Self-Prior REAP} (1k, 0-Ext, Ours)", True),
+        ("wemg_self_prior_mask", r"\textbf{\texttt{Self-Prior Mask}} (1k, 0-Ext, Ours)", True),
     ]
 
     for sp_idx, sp in enumerate(bo["sparsity_pcts"]):
@@ -161,11 +161,14 @@ def build_table_main_pruning(olmoe: dict, granite: dict) -> str:
 
 
 def build_table_loo(olmoe: dict, granite: dict) -> str:
+    sp_within = granite["loo_loss_audit"]["overall"]["mean_within_layer_spearman_self_prior_reap"]
+    an_within = granite["loo_loss_audit"]["overall"]["mean_within_layer_spearman_analytic_sfe"]
+    an_pool = granite["loo_loss_audit"]["overall"]["pooled_spearman_analytic_sfe"]
     lines = [
         r"\newcommand{\wemgTableLooAudit}{%",
         r"\begin{table}[t]",
         r"\centering",
-        r"\caption{Single-expert Leave-One-Out (LOO) $\Delta\mathrm{NLL}$ correlation audit ($2,044$ \texttt{WikiText-2} tokens across early, middle, and late layers). Pooling across layers creates Simpson's-paradox inflation (e.g.\ \texttt{Granite} \texttt{Analytic-SFE} $+0.327$ pooled vs.\ $+0.024$ within-layer) because layer mean $\Delta\mathrm{NLL}$ increases $20\times$ from Layer 1 ($+0.00028$) to Layer 30 ($+0.00550$). \texttt{Self-Prior REAP} retains positive within-layer correlation across all three \texttt{Granite} depths ($\bar{\rho}=+0.175$).}",
+        rf"\caption{{Single-expert Leave-One-Out (LOO) $\Delta\mathrm{{NLL}}$ correlation audit ($2,044$ \texttt{{WikiText-2}} tokens across early, middle, and late layers). Pooling across layers creates Simpson's-paradox inflation (e.g.\ \texttt{{Granite}} \texttt{{Analytic-SFE}} ${an_pool:+.3f}$ pooled vs.\ ${an_within:+.3f}$ within-layer) because layer mean $\Delta\mathrm{{NLL}}$ increases $20\times$ from Layer 1 ($+0.00028$) to Layer 30 ($+0.00550$). \texttt{{Self-Prior REAP}} retains positive within-layer correlation across all three \texttt{{Granite}} depths ($\bar{{\rho}}={sp_within:+.3f}$).}}",
         r"\label{tab:loo}",
         r"\scriptsize",
         r"\setlength{\tabcolsep}{4.5pt}",
@@ -206,14 +209,14 @@ def build_table_dense(v3: dict) -> str:
         r"\newcommand{\wemgTableDenseSummary}{%",
         r"\begin{table*}[t]",
         r"\centering",
-        r"\caption{Dense weight-space diagnostics summary across three dense architectures (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}). Two-sided exact Wilcoxon signed-rank tests confirm contextual wake-up without any clinical death ($0.0\%$), alongside sharp late-vs-early depth duality ($r=0.860$--$0.988$ vs.\ $0.191$--$0.318$) and zero static sink detection prior to runtime micro-pass ($N_{\mathrm{sink}}^{\mathrm{static}}=0$).}",
+        r"\caption{Dense weight-space diagnostics summary across three dense architectures (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}). One-sided Wilcoxon signed-rank tests ($H_1$: wake-up $>$ baseline; exact symmetric two-sided $p_{\mathrm{two}} = 2p_{\mathrm{one}}$) confirm continuous Reverse-Clamp contextual unlock without clinical neuron death ($0.0\%$), alongside sharp late-vs-early depth duality ($r=0.860$--$0.988$ vs.\ $0.191$--$0.318$) and zero static sink detection prior to runtime micro-pass ($N_{\mathrm{sink}}^{\mathrm{static}}=0$).}",
         r"\label{tab:dense}",
         r"\scriptsize",
         r"\setlength{\tabcolsep}{4pt}",
         r"\resizebox{\linewidth}{!}{%",
         r"\begin{tabular}{lccccccc}",
         r"\toprule",
-        r"Model (Norm / Act.) & Neurons & Scan (s) & Sinks (Static / Live) & Death / Unlock & Wakeup Ratio ($p_{\mathrm{two}}$) & Late $r$ [95\% CI] & Early $r$ \\",
+        r"Model (Norm / Act.) & Neurons & Scan (s) & Sinks (Static / Live) & Death / Cont.\ Unlock & Wakeup Ratio ($p_{\mathrm{one}}$) & Late $r$ [95\% CI] & Early $r$ \\",
         r"\midrule",
     ]
     specs = [
@@ -245,7 +248,7 @@ def build_table_appendix_ablation(olmoe: dict, granite: dict, granite_iso: dict)
         r"\newcommand{\wemgTableFullAblation}{%",
         r"\begin{table*}[t]",
         r"\centering",
-        r"\caption{Complete Appendix Comparison: All 11 evaluated MoE pruning criteria across \texttt{OLMoE-1B-7B} and \texttt{Granite-3.1-3B}, plus \texttt{Granite} isotropic-sphere closed-form Schur absorption negative ablation (bottom; higher PPL vs.\ unabsorbed \texttt{Cone-Mask} at every sparsity).}",
+        r"\caption{Complete Appendix Comparison: All 12 evaluated MoE pruning configurations across \texttt{OLMoE-1B-7B} and \texttt{Granite-3.1-3B}, plus \texttt{Granite} isotropic-sphere closed-form Schur absorption negative ablation (bottom; higher PPL vs.\ unabsorbed \texttt{Cone-Mask} at every sparsity).}",
         r"\label{tab:full_ablation}",
         r"\scriptsize",
         r"\setlength{\tabcolsep}{4.5pt}",
@@ -266,8 +269,9 @@ def build_table_appendix_ablation(olmoe: dict, granite: dict, granite_iso: dict)
         ("wemg_own_cone_sfe_mask", r"\texttt{Own-Cone-SFE} (0-Fwd)"),
         ("wemg_vocab_cone_mask", r"\texttt{Vocab-Cone} (0-Fwd)"),
         ("random_10seeds_mask", r"Random (10-seed Mean)"),
-        ("wemg_self_prior_reap_mask", r"\texttt{Self-Prior REAP} (0-Ext)"),
-        ("wemg_self_prior_mask", r"\textbf{\texttt{Self-Prior Mask}} (0-Ext)"),
+        ("wemg_self_prior_reap_mask", r"\texttt{Self-Prior REAP} (1k, 0-Ext)"),
+        ("wemg_self_prior_reap_full_mask", r"\texttt{Self-Prior REAP} (4k, 0-Ext)"),
+        ("wemg_self_prior_mask", r"\textbf{\texttt{Self-Prior Mask}} (1k, 0-Ext)"),
     ]
     for mk, label in all_specs:
         og = [_geomean(bo[mk][i]["ppl"]) for i in range(3)]
