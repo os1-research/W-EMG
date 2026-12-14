@@ -324,9 +324,12 @@ def _e2e_embedding_sphere_reverse_clamp(
     device: torch.device,
     prompt_len: int = 4,
     steps: int = 35,
-) -> tuple[list[list[int]], list[float]]:
+    return_branches: bool = False,
+) -> tuple[list[list[int]], list[float]] | tuple[list[list[int]], list[float], list[float], list[float]]:
     """2-restart smooth-surrogate Embedding-Sphere Gradient Ascent through frozen layers 0..layer_idx."""
     if not records_l:
+        if return_branches:
+            return [], [], [], []
         return [], []
 
     n_batch = len(records_l)
@@ -416,9 +419,18 @@ def _e2e_embedding_sphere_reverse_clamp(
             p.requires_grad_(req)
 
     with torch.no_grad():
-        best_amp = best_amp_2x.view(2, n_batch).amax(dim=0).clamp_min(0.0)
+        soft_amp = best_amp_2x[:n_batch].clamp_min(0.0)
+        pez_amp = best_amp_2x[n_batch:].clamp_min(0.0)
+        best_amp = torch.maximum(soft_amp, pez_amp)
         nearest_ids = best_disc_ids.cpu().numpy().astype(np.int32)
 
+    if return_branches:
+        return (
+            [row.tolist() for row in nearest_ids],
+            best_amp.cpu().numpy().tolist(),
+            soft_amp.cpu().numpy().tolist(),
+            pez_amp.cpu().numpy().tolist(),
+        )
     return [row.tolist() for row in nearest_ids], best_amp.cpu().numpy().tolist()
 
 
@@ -480,6 +492,7 @@ def run_reverse_clamp_study(
         silent_mask = (acts < (0.15 * med_act)) & (~combined_sink_mask[l])
         silent_idx = np.where(silent_mask)[0]
         active_idx = np.where((acts >= 0.5 * med_act) & (~combined_sink_mask[l]))[0]
+        used_silence_fallback = len(silent_idx) == 0
 
         layer_stats[l] = {
             "med_act_std": med_act,
@@ -487,10 +500,14 @@ def run_reverse_clamp_study(
             "silent_count": int(len(silent_idx)),
             "silent_pct": float(100.0 * len(silent_idx) / I),
             "structural_sink_count": int(combined_sink_mask[l].sum()),
+            "used_silence_fallback": bool(used_silence_fallback),
         }
 
-        if len(silent_idx) == 0:
-            silent_idx = np.argsort(acts)[:60]
+        if used_silence_fallback:
+            non_sink_idx = np.where(~combined_sink_mask[l])[0]
+            if len(non_sink_idx) == 0:
+                non_sink_idx = np.arange(len(acts), dtype=np.int64)
+            silent_idx = non_sink_idx[np.argsort(acts[non_sink_idx])[:60]]
 
         # Non-circular Phase-1 selection within corpus-silent neurons:
         # 1) 20 lowest vocab-mean-energy candidates (unigram-silent)
@@ -553,6 +570,8 @@ def run_reverse_clamp_study(
                     "neuron": ni_int,
                     "category": cat,
                     "pool_tag": pool_tag,
+                    "met_silence_screen": bool(silent_mask[ni_int]),
+                    "used_layer_fallback": bool(used_silence_fallback),
                     "dorm_rank_score": dorm_score,
                     "act_std": a_std,
                     "med_act_layer": med_act,
@@ -595,13 +614,16 @@ def run_reverse_clamp_study(
 
     for l, grp in grouped.items():
         with torch.enable_grad():
-            e2e_toks, cont_amps = _e2e_embedding_sphere_reverse_clamp(
-                adapter, l, grp, arr["top_trig_ids"][l], W_E, valid_mask, device
+            e2e_toks, best_amps, soft_amps, pez_amps = _e2e_embedding_sphere_reverse_clamp(
+                adapter, l, grp, arr["top_trig_ids"][l], W_E, valid_mask, device, return_branches=True
             )
-        for r, toks, camp in zip(grp, e2e_toks, cont_amps):
+        for r, toks, bamp, samp, pamp in zip(grp, e2e_toks, best_amps, soft_amps, pez_amps):
             r["e2e_token_ids"] = toks
             r["static_token_ids"] = arr["top_trig_ids"][l, r["neuron"], :4].tolist()
-            r["act_continuous_clamp"] = float(camp)
+            r["act_soft_clamp"] = float(samp)
+            r["act_pez_clamp"] = float(pamp)
+            r["act_best_clamp"] = float(bamp)
+            r["act_continuous_clamp"] = float(bamp)
 
     # ------------------------------------------------------------------
     # LIVE DISCRETE WAKE-UP & POSITION-MATCHED CONTEXTUAL AND-GATE TEST
@@ -704,6 +726,16 @@ def run_reverse_clamp_study(
         sum(1 for r in test_unigram_silent if r["act_continuous_clamp"] >= 0.50 * r["med_act_layer"])
         / max(1, len(test_unigram_silent))
     )
+    soft_only_unlock_rate = float(
+        sum(1 for r in test_unigram_silent if r["act_soft_clamp"] >= 0.50 * r["med_act_layer"])
+        / max(1, len(test_unigram_silent))
+    )
+    pez_only_unlock_rate = float(
+        sum(1 for r in test_unigram_silent if r["act_pez_clamp"] >= 0.50 * r["med_act_layer"])
+        / max(1, len(test_unigram_silent))
+    )
+    fallback_candidate_count = int(sum(1 for r in test_unigram_silent if r["used_layer_fallback"]))
+    strict_screen_candidate_count = int(sum(1 for r in test_unigram_silent if r["met_silence_screen"]))
     synergy_unlock_rate = float(
         sum(
             1
@@ -789,9 +821,13 @@ def run_reverse_clamp_study(
         },
         "and_gate_analysis": {
             "num_unigram_silent_tested": len(test_unigram_silent),
+            "strict_screen_candidate_count": strict_screen_candidate_count,
+            "fallback_candidate_count": fallback_candidate_count,
             "true_clinical_death_count": len(true_dead),
             "true_clinical_death_rate": true_death_rate,
             "contextual_and_unlock_rate": and_unlock_rate,
+            "soft_only_unlock_rate": soft_only_unlock_rate,
+            "pez_only_unlock_rate": pez_only_unlock_rate,
             "synergy_unlock_rate": synergy_unlock_rate,
             "unigram_silent_median_act_std": float(np.median([r["act_std"] for r in test_unigram_silent])) if test_unigram_silent else 0.0,
             "unigram_silent_median_single_isolated": float(np.median([r["act_single_isolated"] for r in test_unigram_silent])) if test_unigram_silent else 0.0,
@@ -812,11 +848,16 @@ def run_reverse_clamp_study(
                 {
                     "layer": r["layer"],
                     "neuron": r["neuron"],
+                    "met_silence_screen": r["met_silence_screen"],
+                    "used_layer_fallback": r["used_layer_fallback"],
                     "act_std": r["act_std"],
                     "act_single_isolated": r["act_single_isolated"],
                     "act_single_repeat_4tok": r["act_single_repeat_4tok"],
                     "act_single_max": r["act_single_max"],
                     "act_context_4tok": r["act_context_4tok"],
+                    "act_soft_clamp": r["act_soft_clamp"],
+                    "act_pez_clamp": r["act_pez_clamp"],
+                    "act_best_clamp": r["act_best_clamp"],
                     "act_continuous_clamp": r["act_continuous_clamp"],
                     "synergy_ratio": r["and_gate_synergy"],
                     "e2e_tokens": r["e2e_tokens"],
@@ -843,8 +884,13 @@ def run_reverse_clamp_study(
             {
                 "layer": r["layer"],
                 "neuron": r["neuron"],
+                "met_silence_screen": r["met_silence_screen"],
+                "used_layer_fallback": r["used_layer_fallback"],
                 "act_std": r["act_std"],
                 "act_wakeup": r["act_wakeup"],
+                "act_soft_clamp": r["act_soft_clamp"],
+                "act_pez_clamp": r["act_pez_clamp"],
+                "act_best_clamp": r["act_best_clamp"],
                 "act_continuous_clamp": r["act_continuous_clamp"],
                 "drive_manifold": r["drive_manifold"],
                 "trigger_tokens": r["trigger_tokens"],
@@ -855,9 +901,14 @@ def run_reverse_clamp_study(
             {
                 "layer": r["layer"],
                 "neuron": r["neuron"],
+                "met_silence_screen": r["met_silence_screen"],
+                "used_layer_fallback": r["used_layer_fallback"],
                 "act_std": r["act_std"],
                 "act_random": r["act_random"],
                 "act_wakeup": r["act_wakeup"],
+                "act_soft_clamp": r["act_soft_clamp"],
+                "act_pez_clamp": r["act_pez_clamp"],
+                "act_best_clamp": r["act_best_clamp"],
                 "act_continuous_clamp": r["act_continuous_clamp"],
             }
             for r in dorm_test_20
@@ -866,10 +917,15 @@ def run_reverse_clamp_study(
             {
                 "layer": r["layer"],
                 "neuron": r["neuron"],
+                "met_silence_screen": r["met_silence_screen"],
+                "used_layer_fallback": r["used_layer_fallback"],
                 "act_single_isolated": r["act_single_isolated"],
                 "act_single_repeat_4tok": r["act_single_repeat_4tok"],
                 "act_single_max": r["act_single_max"],
                 "act_context_4tok": r["act_context_4tok"],
+                "act_soft_clamp": r["act_soft_clamp"],
+                "act_pez_clamp": r["act_pez_clamp"],
+                "act_best_clamp": r["act_best_clamp"],
                 "act_continuous_clamp": r["act_continuous_clamp"],
             }
             for r in test_unigram_silent

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Public reproduction script for W-EMG v4.1 dual-MoE tomography, pruning, and LOO audits."""
+"""Public reproduction script for W-EMG v4.3 dual-MoE tomography, pruning, and LOO audits."""
 
 from __future__ import annotations
 
 import argparse
 import gc
+from importlib import metadata as importlib_metadata
 import json
 import time
 from collections import Counter
@@ -20,9 +21,6 @@ if str(ROOT / "src") not in sys.path:
 from wemg.adapters import load_adapter
 from wemg.cone_surgery import (
     _eval_nll,
-    compute_self_prior_reap_and_mask_orders,
-    generate_self_prior_batches,
-    load_multidomain_eval_batches,
     run_4way_router_tomography,
     run_loo_layer,
     run_v4_moe_benchmark,
@@ -32,13 +30,25 @@ from wemg.cone_surgery import (
 MODELS = {
     "olmoe": {
         "model_id": "allenai/OLMoE-1B-7B-0924",
+        "revision": "6d84c48581ece794365f2b8e9cfb043c68ade9c5",
         "out_name": "v4_olmoe.json",
     },
     "granite": {
         "model_id": "ibm-granite/granite-3.1-3b-a800m-base",
+        "revision": "d4dd87aa3a6c201bc374851d7d7ff4cf39a0b82a",
         "out_name": "v4_granite.json",
     },
 }
+
+
+def _collect_runtime_packages() -> dict[str, str]:
+    pkgs: dict[str, str] = {"torch": str(torch.__version__)}
+    for pkg in ("transformers", "datasets", "scipy"):
+        try:
+            pkgs[pkg] = str(importlib_metadata.version(pkg))
+        except importlib_metadata.PackageNotFoundError:
+            pass
+    return pkgs
 
 
 def _sanitize_previews(previews: list[str]) -> list[str]:
@@ -52,36 +62,35 @@ def reproduce_model(
     sparsities: tuple[float, ...],
     random_seeds: int,
     offloaded_moe: bool,
+    revision: str | None = None,
 ) -> Path:
     spec = MODELS[model_key]
     model_id = spec["model_id"]
+    resolved_revision = revision if revision is not None else spec.get("revision")
     out_path = output_dir / spec["out_name"]
     t0 = time.perf_counter()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    adapter = load_adapter(model_id, device=str(device), offloaded_moe=offloaded_moe)
+    adapter = load_adapter(model_id, device=str(device), offloaded_moe=offloaded_moe, revision=resolved_revision)
     run_dev = adapter.run_device()
     dev_counts = dict(Counter(str(v) for v in (getattr(adapter.model, "hf_device_map", {}) or {}).values()))
 
     tomo = run_4way_router_tomography(adapter, device=run_dev, experts_per_layer=8, prompt_len=12)
-    bench = run_v4_moe_benchmark(
+    bench, artifacts = run_v4_moe_benchmark(
         adapter,
         device=run_dev,
         sparsity_pcts=sparsities,
         random_seeds=random_seeds,
+        return_artifacts=True,
     )
     bench["self_prior_previews"] = _sanitize_previews(bench.get("self_prior_previews", []))
 
-    domain_batches = load_multidomain_eval_batches(adapter, run_dev)
+    domain_batches = artifacts["domain_batches"]
+    sp_res = artifacts["sp_res"]
+    orders = artifacts["orders"]
     short_wt_batches = domain_batches["wikitext2"][0][:2]
     loo_base_nll = _eval_nll(adapter, short_wt_batches)
     loo_layers = sorted(set([1, adapter.num_layers // 2, max(1, adapter.num_layers - 2)]))
-    sp_batches, _, _ = generate_self_prior_batches(adapter, run_dev, num_seqs=32, seq_len=128, batch_size=16)
-    max_k_layer = min(
-        max(int(round(sp * adapter.num_experts)) for sp in sparsities),
-        adapter.num_experts - adapter.top_k - 1,
-    )
-    sp_res = compute_self_prior_reap_and_mask_orders(adapter, sp_batches, max_k_layer=max_k_layer)
     loo_rows = [
         run_loo_layer(
             adapter,
@@ -115,13 +124,29 @@ def reproduce_model(
         "tomography_4way": tomo,
         "loo_loss_audit": loo,
         "v4_benchmark": bench,
+        "provenance": {
+            "schema_version": "4.3",
+            "provenance_scope": "live_reproduction_run",
+            "model_id": model_id,
+            "model_commit_hash": getattr(adapter.config, "_commit_hash", None) or resolved_revision,
+            "packages": _collect_runtime_packages(),
+            "eval_token_sha256": artifacts["eval_token_sha256"],
+            "self_prior_token_sha256": artifacts["self_prior_token_sha256"],
+            "self_prior_gen_seeds": artifacts["self_prior_gen_seeds"],
+            "self_prior_subsample_seed": artifacts["self_prior_subsample_seed"],
+            "pruned_expert_orders": {
+                "wemg_self_prior_mask": orders["wemg_self_prior_mask"],
+                "wemg_self_prior_reap_mask": orders["wemg_self_prior_reap_mask"],
+                "wemg_vocab_cone_mask": orders["wemg_vocab_cone_mask"],
+            },
+        },
         "total_wall_seconds": float(time.perf_counter() - t0),
     }
 
     output_dir.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
-    del adapter, domain_batches, sp_batches, sp_res
+    del adapter, domain_batches, sp_res, artifacts
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -129,11 +154,12 @@ def reproduce_model(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Reproduce W-EMG v4.1 dual-MoE experiments")
+    parser = argparse.ArgumentParser(description="Reproduce W-EMG v4.3 dual-MoE experiments")
     parser.add_argument("--models", nargs="+", default=["olmoe", "granite"], choices=list(MODELS.keys()))
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "results")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "reproductions")
     parser.add_argument("--sparsities", nargs="+", type=float, default=[0.125, 0.25, 0.375])
     parser.add_argument("--random-seeds", type=int, default=10)
+    parser.add_argument("--revision", type=str, default=None)
     parser.add_argument("--no-offload", action="store_true")
     args = parser.parse_args()
 
@@ -144,6 +170,7 @@ def main() -> None:
             sparsities=tuple(args.sparsities),
             random_seeds=args.random_seeds,
             offloaded_moe=not args.no_offload,
+            revision=args.revision,
         )
         print(f"Wrote {out_path}")
 

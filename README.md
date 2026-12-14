@@ -2,9 +2,9 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-20%20passed-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-23%20passed-brightgreen.svg)](tests/)
 
-**Official code, experimental artifacts, and preprint (v4.2) for:**
+**Official code, experimental artifacts, and preprint (v4.3) for:**
 > **Weight-Space Electromyography: Diagnostic Boundaries of Static MoE Inspection and Self-Prior Mask-Aware Expert Surgery**  
 > *Hasan Hafedh Obaid* (2026)
 
@@ -19,9 +19,9 @@ Across dual-MoE evaluations (128 unselected experts per model across all layers 
 1. **Zero-Inference Router Tomography (`RMSNorm-Calibrated`) & Architectural Boundary:**  
    Reading normalized input embeddings through router weights steers unselected experts in **untied** `OLMoE-1B-7B` at **0.5495** `[0.4876, 0.6120]` (`+4.49 pp`, `p = 1.72e-2` float / `1.61e-2` tie-preserving integer counts vs. raw `W_E` at **0.5046**; `p = 1.94e-9` vs. `ExpertLens (W_U)` at **0.2637**; `p = 1.67e-17` vs. random at **0.1178**). On **tied-embedding** `Granite-3.1-3B`, static router projection reaches **0.3906** vs. **0.4069** (`-1.63 pp`, `p = 0.235` float / `0.256` integer; `p = 2.55e-12` vs. random at **0.1732**), characterizing when untied vs. tied input spaces separate static router probes without claiming equivalence on tied weights.
 2. **Self-Prior Mask-Aware Expert Surgery (Calibration-Free):**  
-   By sampling `32` autonomous self-prior sequences of length `128` (`4,064` generated tokens; `4,096` positions) and ranking experts via **routing-mask-aware** greedy elimination over `1,024` hidden states per layer (`Self-Prior Mask`, honoring native `norm_topk_prob` and hit-excluded FP64 global-softmax denominator rescaling---verified on T4 GPU to `0/16` layer prefix diffs against pre-fix v4.1 across `k = 8, 16, 24`), W-EMG ranks **#1 overall across all 12 evaluated methods** at `25%` and `37.5%` sparsity on **both** `OLMoE-1B-7B` and `Granite-3.1-3B` (behind `#1` `Own-Cone-SFE` at `5.976` on `OLMoE 12.5%`), achieves the **best Python Code PPL** across all 3 `OLMoE` sparsities (`3.183`, `3.450`, `3.807`), beats external-data `REAP-WT2` in `6/6` GeoMean cells, beats `10/10` random seeds in `5/6` cells (`8/10` at `OLMoE 12.5%`), and outperforms budget-matched `Self-Prior REAP (1k)` on identical hidden states across **`12/12` individual model–domain–sparsity comparisons at `25%` and `37.5%`** (`0.62%`–`39.24%` PPL reductions, vs. `+0.033%` higher GeoMean at `Granite 12.5%`; and beats `4k` full variant in `6/6` GeoMean cells).
+   By sampling `32` autonomous self-prior sequences of length `128` (`4,064` generated tokens; `4,096` positions) and ranking experts via **routing-mask-aware** greedy elimination over `1,024` hidden states per layer (`Self-Prior Mask`, honoring native `norm_topk_prob` and hit-excluded FP64 global-softmax denominator rescaling---verified on T4 GPU to `0/16` layer prefix diffs against pre-fix v4.1 across `k = 8, 16, 24`), W-EMG ranks **#1 overall across all 12 evaluated methods** at `25%` and `37.5%` sparsity on **both** `OLMoE-1B-7B` and `Granite-3.1-3B` (behind `#1` `Own-Cone-SFE` at `5.976` on `OLMoE 12.5%`), achieves the **best Python Code PPL** across all 3 `OLMoE` sparsities (`3.183`, `3.450`, `3.807`), beats external-data `REAP-WT2` in `6/6` GeoMean cells, beats `10/10` random seeds in `5/6` cells (`8/10` at `OLMoE 12.5%`), and outperforms budget-matched `Self-Prior REAP (1k)` on identical hidden states across **`12/12` individual model–domain–sparsity comparisons at `25%` and `37.5%`** (`0.62%`–`39.24%` PPL reductions, vs. `0.033%` higher GeoMean [`+0.00147` PPL] at `Granite 12.5%`; and beats `4k` full variant in `6/6` GeoMean cells).
 3. **Dense Contextual Gate Wake-Up & Structural Sinks:**  
-   Auditing `578,560` statically scanned neurons across `Qwen2.5-1.5B`, `SmolLM2-1.7B`, and `Pythia-1B` reveals `70/72` continuous Reverse-Clamp unlocks among `72` selected unigram-silent candidates (`24` per model; `0/72` meeting the joint clinical-death rule; `2.33x`–`32.57x` wake-up ratios across `20` dormant units per model) alongside sharp late-vs-early depth duality (`r = 0.860`–`0.988` vs. `0.191`–`0.318`). Note `v4.2` adds complete per-neuron paired exports (`wakeup_pairs`, `context_sensitivity_pairs`, `wilcoxon_details`) in `reverse_clamp.py`, fail-closed `MBPP` loading (`allow_humaneval_fallback=False`), and SHA-256 token-ID / model-commit provenance in `results/v4_olmoe.json`.
+   Auditing `578,560` statically scanned neurons across `Qwen2.5-1.5B`, `SmolLM2-1.7B`, and `Pythia-1B`, among `72` selected low-energy candidates (`24` per model, including lowest-60 fallback draws in layers where zero units met the `<15%` layer-median screen: layers `{7, 14, 21}` on `Qwen2.5`, `{1, 6, 12, 18}` on `SmolLM2`, none on `Pythia`), `70/72` reach the activation threshold on at least one of two paired optimization trajectories (continuous soft embedding or Straight-Through `PEZ`, evaluated via their max) and `0/72` meet the joint clinical-death rule (`2.33x`–`32.57x` wake-up ratios across `20` dormant units per model) alongside late-vs-early depth duality (`r = 0.860`–`0.988` vs. `0.191`–`0.318`). Release `v4.3` separates soft vs. PEZ trajectory outputs (`act_soft_clamp`, `act_pez_clamp`), logs sink-safe fallback/screen flags (`met_silence_screen`, `used_layer_fallback`), fails closed on `MBPP` (`allow_humaneval_fallback=False`), supports dual-schema verification (`paper/verify_numbers.py --check-report`), and pins HF revisions + SHA-256 provenance across `v4_olmoe.json`, `v4_granite.json`, and `scripts/reproduce_v4.py` (`reproductions/` output dir).
 
 ---
 
@@ -33,7 +33,7 @@ Across dual-MoE evaluations (128 unselected experts per model across all layers 
 
 ---
 
-## Key Quantitative Results (v4.2 Verified)
+## Key Quantitative Results (v4.3 Verified)
 
 ### 1. 4-Way Router Tomography (`n = 128` Unselected Experts / Model, All Layers)
 
@@ -72,7 +72,7 @@ Baselines (`0%` pruned): `OLMoE-1B-7B` = **5.226** (`WT2 10.209`, `Code 3.040`, 
 
 ### 3. Dense Model Diagnostics (`wemg_v3_summary.json`)
 
-| Model | Neurons | Scan Time | Sinks | Death / Cont. Unlock | Wakeup Ratio (`p_one`) | Late / Early `r` |
+| Model | Neurons | Scan Time | Sinks | Joint Death / Opt. Unlock | Wakeup Ratio (`p_one`) | Late / Early `r` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `Qwen2.5-1.5B` | 250,880 | 173.76s | 0 / 54 | `0.0% / 91.7%` | `3.58x` (`3.54e-4`) | `0.942` `[0.931, 0.951]` / `0.310` |
 | `SmolLM2-1.7B` | 196,608 | 31.74s | 0 / 13 | `0.0% / 100.0%` | `2.33x` (`1.81e-5`) | `0.860` `[0.841, 0.880]` / `0.191` |
@@ -93,11 +93,11 @@ W-EMG/
 │   ├── run_suite.py           # Benchmark suite orchestration
 │   └── plotting.py            # Diagnostic plotting helpers
 ├── scripts/
-│   └── reproduce_v4.py        # Public reproduction entrypoint for OLMoE & Granite v4.1
-├── tests/                     # 20 deterministic CPU unit & HF parity tests
+│   └── reproduce_v4.py        # Pinned-revision reproduction entrypoint (writes to reproductions/)
+├── tests/                     # 23 deterministic CPU unit, HF parity & provenance tests
 ├── results/
-│   ├── v4_olmoe.json          # Complete v4.2 tomography, provenance, raw records, LOO & pruning (OLMoE)
-│   ├── v4_granite.json        # Complete v4.1 tomography, raw records, LOO & pruning (Granite)
+│   ├── v4_olmoe.json          # Complete v4.3 tomography, provenance, raw records, LOO & pruning (OLMoE)
+│   ├── v4_granite.json        # Complete v4.3 tomography, provenance, raw records, LOO & pruning (Granite)
 │   ├── v4_granite_run1_iso.json
 │   ├── wemg_v3_summary.json   # Dense model diagnostics summary
 │   └── figures/               # PNG figure previews for GitHub & documentation
@@ -116,17 +116,18 @@ W-EMG/
 
 ## Quickstart & Reproducibility
 
-### 1. Run Unit Tests (20 passed on CPU)
+### 1. Run Unit Tests (23 passed on CPU)
 ```bash
 PYTHONPATH=src pytest -v
 ```
 
-### 2. Verify Paper Numbers, Raw Records & PDF Tables
+### 2. Verify Paper Numbers, Dual-Schema Records & Standalone Reports
 ```bash
 python3 paper/verify_numbers.py
+python3 paper/verify_numbers.py --check-report reproductions/v4_olmoe.json
 ```
 
-### 3. Reproduce Dual-MoE Benchmarks (`v4.2`)
+### 3. Reproduce Dual-MoE Benchmarks (`v4.3`, writes to `reproductions/`)
 ```bash
 python3 scripts/reproduce_v4.py --models olmoe granite
 ```

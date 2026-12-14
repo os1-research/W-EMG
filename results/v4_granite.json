@@ -3445,5 +3445,30 @@
       ]
     }
   },
-  "total_wall_seconds": 762.344746023
+  "total_wall_seconds": 762.344746023,
+  "provenance": {
+    "schema_version": "4.3",
+    "provenance_scope": "post_hoc_deterministic_eval_and_run_log",
+    "model_id": "ibm-granite/granite-3.1-3b-a800m-base",
+    "model_commit_hash": "d4dd87aa3a6c201bc374851d7d7ff4cf39a0b82a",
+    "model_last_modified": "2025-01-30T23:56:21+00:00",
+    "packages": {
+      "transformers": "5.24.1",
+      "datasets": "5.0.1",
+      "scipy": "1.16.3"
+    },
+    "eval_token_sha256": {
+      "wikitext2": "88fef5e362e61809e8713114e6298a2cbae202ec553c7130cc328a7b7ce9082c",
+      "wikitext2_train_cal": "e4fef41b0dd41f88dfd55b28b1b8b161d4a7edef7050cbf4287f8da04736db4f",
+      "code_python": "bf63b61a5616c7e5aca3178f0cdfeb1b63b63b3ecac6512e5d6d4d8067fd469b",
+      "math_gsm8k": "02d52308b24d8d3ff134e4b13398ff5d3f8f0692d1518f6cade11f35e1da6c70"
+    },
+    "self_prior_gen_seeds": [
+      42,
+      43
+    ],
+    "self_prior_gen_note": "Archived Colab T4 runs split 32-sequence generation into two 16-sequence cells (seed=42 and seed=43) to stay within per-cell execution timeouts; single-call generate_self_prior_batches(..., num_seqs=32, batch_size=16, seed=42) in scripts/reproduce_v4.py seeds 42 once before looping over two 16-sequence batches.",
+    "self_prior_token_sha256": null,
+    "pruned_expert_orders": null
+  }
 }

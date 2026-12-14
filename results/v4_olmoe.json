@@ -4896,6 +4896,10 @@
           0
         ]
       ]
-    }
+    },
+    "schema_version": "4.3",
+    "provenance_scope": "post_hoc_t4_parity_verification",
+    "model_last_modified": "2024-10-19T04:24:22+00:00",
+    "self_prior_gen_note": "Archived Colab T4 runs split 32-sequence generation into two 16-sequence cells (seed=42 and seed=43) to stay within per-cell execution timeouts; single-call generate_self_prior_batches(..., num_seqs=32, batch_size=16, seed=42) in scripts/reproduce_v4.py seeds 42 once before looping over two 16-sequence batches."
   }
 }

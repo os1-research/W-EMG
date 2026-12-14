@@ -649,9 +649,14 @@ class ModelAdapter:
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def load_adapter(model_id: str, device: str = "cuda", offloaded_moe: bool = False) -> ModelAdapter:
+def load_adapter(
+    model_id: str,
+    device: str = "cuda",
+    offloaded_moe: bool = False,
+    revision: str | None = None,
+) -> ModelAdapter:
     """Load HF causal LM and wrap in ModelAdapter."""
-    tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=False)
+    tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision, trust_remote_code=False)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
@@ -662,6 +667,7 @@ def load_adapter(model_id: str, device: str = "cuda", offloaded_moe: bool = Fals
         if total_b < int(18 * (1024**3)) and ("olmoe" in model_id.lower() or "7b" in model_id.lower()):
             model = AutoModelForCausalLM.from_pretrained(
                 model_id,
+                revision=revision,
                 dtype=dtype,
                 device_map="auto",
                 max_memory={0: "11000MiB", "cpu": "10GiB"},
@@ -670,6 +676,7 @@ def load_adapter(model_id: str, device: str = "cuda", offloaded_moe: bool = Fals
         else:
             model = AutoModelForCausalLM.from_pretrained(
                 model_id,
+                revision=revision,
                 dtype=dtype,
                 device_map={"": 0},
                 low_cpu_mem_usage=True,
@@ -677,6 +684,7 @@ def load_adapter(model_id: str, device: str = "cuda", offloaded_moe: bool = Fals
     else:
         model = AutoModelForCausalLM.from_pretrained(
             model_id,
+            revision=revision,
             dtype=dtype,
             low_cpu_mem_usage=True,
         ).to(device)

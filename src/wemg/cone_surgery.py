@@ -1323,7 +1323,8 @@ def run_v4_moe_benchmark(
     device: torch.device,
     sparsity_pcts: tuple[float, ...] = (0.125, 0.25, 0.375),
     random_seeds: int = 10,
-) -> dict[str, Any]:
+    return_artifacts: bool = False,
+) -> dict[str, Any] | tuple[dict[str, Any], dict[str, Any]]:
     """Run complete two-tier v4 MoE benchmark."""
     L, E = adapter.num_layers, adapter.num_experts
     dev = adapter.run_device()
@@ -1385,7 +1386,7 @@ def run_v4_moe_benchmark(
             }
         )
 
-    return {
+    result = {
         "eval_tokens": {d: n for d, (_, n) in domain_batches.items()},
         "self_prior_tokens": sp_toks,
         "self_prior_num_seqs": 32,
@@ -1405,3 +1406,16 @@ def run_v4_moe_benchmark(
         },
         "methods": methods_results,
     }
+    if not return_artifacts:
+        return result
+    artifacts = {
+        "domain_batches": domain_batches,
+        "sp_batches": sp_batches,
+        "sp_res": sp_res,
+        "orders": orders,
+        "self_prior_gen_seeds": [42],
+        "self_prior_subsample_seed": 42,
+        "eval_token_sha256": {k: compute_batches_token_sha256(b) for k, (b, _) in domain_batches.items()},
+        "self_prior_token_sha256": compute_batches_token_sha256(sp_batches),
+    }
+    return result, artifacts

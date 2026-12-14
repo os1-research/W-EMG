@@ -1,7 +1,8 @@
-"""Automated verification asserting all W-EMG v4.1 manuscript tables, raw records & claims match verified JSON outputs."""
+"""Automated verification asserting W-EMG manuscript tables, raw records, dual-schema tomography/LOO & provenance."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import subprocess
@@ -52,23 +53,97 @@ def _must_contain(block: str, needle: str, ctx: str) -> None:
     assert needle in block, f"[{ctx}] Expected exact string '{needle}' not found!"
 
 
-def _verify_raw_tomography_records(name: str, data: dict) -> None:
+def _verify_raw_tomography_records(name: str, data: dict, expected_records: int | None = 128) -> None:
     tomo = data["tomography_4way"]
     recs = tomo.get("records")
-    assert isinstance(recs, list) and len(recs) == 128, f"{name}: expected 128 raw tomography records"
+    assert isinstance(recs, list) and len(recs) > 0, f"{name}: expected non-empty raw tomography records"
+    if expected_records is not None:
+        assert len(recs) == expected_records, f"{name}: expected {expected_records} raw tomography records, got {len(recs)}"
+    elif "total_experts_tested" in tomo:
+        assert len(recs) == int(tomo["total_experts_tested"]), f"{name}: tomography record count mismatch"
+
+    prompt_len = int(tomo.get("prompt_len", 12))
+    assert prompt_len > 0, f"{name}: invalid prompt_len={prompt_len}"
+    for m_key, st in tomo["methods"].items():
+        vals_m = [float(r[m_key]) for r in recs]
+        assert abs(sum(vals_m) / len(vals_m) - float(st["mean"])) < 1e-10, f"{name} tomo {m_key} mean mismatch"
+
     wemg_vals = [float(r["wemg_rmsnorm"]) for r in recs]
     for m_key, p_info in tomo["paired_wilcoxon_vs_wemg"].items():
         other_vals = [float(r[m_key]) for r in recs]
-        diffs = [a - b for a, b in zip(wemg_vals, other_vals) if abs(a - b) > 1e-12]
-        p_recomp = float(wilcoxon(diffs, alternative="two-sided").pvalue) if diffs else 1.0
-        assert abs(p_recomp - float(p_info["two_sided_p"])) < 1e-10, f"{name} tomo {m_key} Wilcoxon mismatch"
+        float_diffs = [a - b for a, b in zip(wemg_vals, other_vals) if abs(a - b) > 1e-12]
+        p_recomp_float = float(wilcoxon(float_diffs, alternative="two-sided").pvalue) if float_diffs else 1.0
+
+        has_float_field = "two_sided_p_float_rate" in p_info
+        has_hits = all(("wemg_rmsnorm_hits" in r and f"{m_key}_hits" in r) for r in recs)
+        if has_float_field != has_hits:
+            raise AssertionError(
+                f"{name} tomo {m_key}: inconsistent schema "
+                f"(two_sided_p_float_rate={has_float_field}, _hits={has_hits})"
+            )
+
+        if has_hits:
+            for idx, r in enumerate(recs):
+                w_hit = int(r["wemg_rmsnorm_hits"])
+                o_hit = int(r[f"{m_key}_hits"])
+                assert 0 <= w_hit <= prompt_len and 0 <= o_hit <= prompt_len, f"{name} tomo row {idx} hit out of range"
+                assert abs(float(r["wemg_rmsnorm"]) - w_hit / prompt_len) < 1e-6, (
+                    f"{name} tomo {m_key} row {idx} wemg_rmsnorm != wemg_rmsnorm_hits/{prompt_len}"
+                )
+                assert abs(float(r[m_key]) - o_hit / prompt_len) < 1e-6, (
+                    f"{name} tomo {m_key} row {idx} {m_key} != {m_key}_hits/{prompt_len}"
+                )
+            hit_diffs = [int(r["wemg_rmsnorm_hits"]) - int(r[f"{m_key}_hits"]) for r in recs]
+            hit_diffs = [d for d in hit_diffs if d != 0]
+            p_recomp_hits = float(wilcoxon(hit_diffs, alternative="two-sided").pvalue) if hit_diffs else 1.0
+            assert abs(p_recomp_hits - float(p_info["two_sided_p"])) < 1e-10, (
+                f"{name} tomo {m_key} integer-count Wilcoxon mismatch: {p_recomp_hits} vs {p_info['two_sided_p']}"
+            )
+            assert abs(p_recomp_float - float(p_info["two_sided_p_float_rate"])) < 1e-10, (
+                f"{name} tomo {m_key} float-rate Wilcoxon mismatch: {p_recomp_float} vs {p_info['two_sided_p_float_rate']}"
+            )
+        else:
+            for idx, r in enumerate(recs):
+                for col in ("wemg_rmsnorm", m_key):
+                    scaled = float(r[col]) * prompt_len
+                    assert abs(scaled - round(scaled)) < 1e-5, (
+                        f"{name} tomo {m_key} row {idx} {col}={r[col]} off {prompt_len}-token grid"
+                    )
+            assert abs(p_recomp_float - float(p_info["two_sided_p"])) < 1e-10, f"{name} tomo {m_key} Wilcoxon mismatch"
 
 
-def _verify_raw_loo_records(name: str, data: dict) -> None:
+def verify_moe_report(
+    name: str,
+    data: dict,
+    expected_tomo_records: int | None = None,
+    expected_loo_layers: int | None = None,
+) -> None:
+    """Validate any single MoE report (fresh reproduction or archived JSON) under dual-schema checks."""
+    _verify_raw_tomography_records(name, data, expected_records=expected_tomo_records)
+    _verify_raw_loo_records(name, data, expected_layers=expected_loo_layers)
+    bench = data["v4_benchmark"]
+    assert "baseline_ppl" in bench and "methods" in bench, f"{name}: missing v4_benchmark structure"
+    for d in ("wikitext2", "code_python", "math_gsm8k"):
+        assert float(bench["baseline_ppl"][d]) > 0.0, f"{name}: invalid baseline_ppl[{d}]"
+    prov = data.get("provenance")
+    assert isinstance(prov, dict), f"{name}: missing provenance dictionary"
+    assert prov.get("model_id"), f"{name}: provenance missing model_id"
+    assert prov.get("model_commit_hash"), f"{name}: provenance missing model_commit_hash"
+    ev_sha = prov.get("eval_token_sha256")
+    assert isinstance(ev_sha, dict), f"{name}: provenance missing eval_token_sha256"
+    for d in ("wikitext2", "wikitext2_train_cal", "code_python", "math_gsm8k"):
+        val = ev_sha.get(d)
+        assert isinstance(val, str) and len(val) == 64, f"{name}: invalid SHA-256 for eval_token_sha256[{d}]"
+
+
+def _verify_raw_loo_records(name: str, data: dict, expected_layers: int | None = 3) -> None:
     loo = data["loo_loss_audit"]
     rows = loo["per_layer"]
     ov = loo["overall"]
-    assert len(rows) == 3
+    if expected_layers is not None:
+        assert len(rows) == expected_layers, f"{name}: expected {expected_layers} LOO layers, got {len(rows)}"
+    else:
+        assert len(rows) >= 1, f"{name}: expected >= 1 LOO layer"
     all_dnlls: list[float] = []
     score_keys = list(rows[0]["scores"].keys())
     pooled_scores: dict[str, list[float]] = {k: [] for k in score_keys}
@@ -125,10 +200,23 @@ def _verify_pdf_main_table(olmoe: dict, granite: dict) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Verify W-EMG v4.3 manuscript tables, archives, or standalone reproduction JSONs")
+    parser.add_argument("--check-report", type=Path, default=None, help="Verify a single standalone MoE reproduction JSON and exit")
+    args = parser.parse_args()
+
+    if args.check_report is not None:
+        rep = json.loads(args.check_report.read_text(encoding="utf-8"))
+        verify_moe_report(args.check_report.name, rep, expected_tomo_records=None)
+        print(f"REPORT VERIFICATION PASSED: {args.check_report}")
+        return
+
     olmoe = json.loads((RESULTS_DIR / "v4_olmoe.json").read_text(encoding="utf-8"))
     granite = json.loads((RESULTS_DIR / "v4_granite.json").read_text(encoding="utf-8"))
     granite_iso = json.loads((RESULTS_DIR / "v4_granite_run1_iso.json").read_text(encoding="utf-8"))
     v3 = json.loads((RESULTS_DIR / "wemg_v3_summary.json").read_text(encoding="utf-8"))["models"]
+
+    verify_moe_report("olmoe", olmoe, expected_tomo_records=128, expected_loo_layers=3)
+    verify_moe_report("granite", granite, expected_tomo_records=128, expected_loo_layers=3)
 
     tables_tex = TABLES_PATH.read_text(encoding="utf-8")
     main_tex = MAIN_PATH.read_text(encoding="utf-8")
@@ -180,6 +268,7 @@ def main() -> None:
 
     # 5. Verify Table Dense Summary
     t_dense = _extract_command_block(tables_tex, "wemgTableDenseSummary")
+    _must_contain(t_dense, r"Joint Death / Opt.\ Unlock", "Dense.header")
     for k in ("qwen2.5", "smollm2", "pythia"):
         dk = v3[k]
         _must_contain(t_dense, f"{dk['total_neurons']:,}", f"Dense.{k}.neurons")
@@ -195,7 +284,7 @@ def main() -> None:
         for sp_idx in range(3):
             _must_contain(t_app, f"{_geomean(granite_iso['v4_benchmark']['methods'][mk][sp_idx]['ppl']):.3f}", f"App.iso.{mk}.{sp_idx}")
 
-    # 7. Verify main.tex key v4.2 claims, provenance, forbidden mis-citation, and all 16 external references
+    # 7. Verify main.tex key v4.3 claims, provenance, forbidden phrases/citations, and all 16 external references
     _must_contain(main_tex, "0.5495", "main.olmoe_tomo")
     _must_contain(main_tex, "0.3906", "main.granite_tomo")
     _must_contain(main_tex, "+4.49", "main.olmoe_tomo_pp")
@@ -207,7 +296,10 @@ def main() -> None:
     _must_contain(main_tex, "0.79788", "main.aimer_gauss")
     _must_contain(main_tex, "70/72", "main.dense_unlock_denom")
     _must_contain(main_tex, "4.965", "main.quadrature_err")
-    assert "provenance" in olmoe, "Missing provenance metadata in v4_olmoe.json!"
+    _must_contain(main_tex, r"0.033\%$ higher", "main.granite_0033_sign")
+    _must_contain(main_tex, "+0.00147", "main.granite_0033_ppl")
+    assert "-0.033%" not in main_tex, "Contradictory '-0.033%' string detected in main.tex!"
+    assert "reflects predominantly non-position-0" not in main_tex, "Unsupported RoPE attribution detected in main.tex!"
     sp_diffs = olmoe["provenance"]["stability_parity_check"]["self_prior_mask_prefix_diff_layers"]
     assert all(int(v) == 0 for v in sp_diffs.values()), f"Non-zero v4.2 prefix diffs: {sp_diffs}"
     assert "2605.31518" not in main_tex, "Forbidden mis-citation arXiv:2605.31518 detected!"
