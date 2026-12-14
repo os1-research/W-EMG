@@ -150,6 +150,7 @@ def main() -> None:
 
     # 3. Verify Table Main Pruning
     t_main = _extract_command_block(tables_tex, "wemgTableMainPruning")
+    assert r"\underline{6.066}" not in t_main and r"\textbf{6.066}" not in t_main, "AIMER 6.066 must not be marked best over Own-Cone-SFE 5.976!"
     for m_name, d in [("olmoe", olmoe), ("granite", granite)]:
         b = d["v4_benchmark"]
         for sp_idx, _ in enumerate(b["sparsity_pcts"]):
@@ -194,15 +195,21 @@ def main() -> None:
         for sp_idx in range(3):
             _must_contain(t_app, f"{_geomean(granite_iso['v4_benchmark']['methods'][mk][sp_idx]['ppl']):.3f}", f"App.iso.{mk}.{sp_idx}")
 
-    # 7. Verify main.tex key v4.1 claims, forbidden mis-citation, and all 16 external references
+    # 7. Verify main.tex key v4.2 claims, provenance, forbidden mis-citation, and all 16 external references
     _must_contain(main_tex, "0.5495", "main.olmoe_tomo")
     _must_contain(main_tex, "0.3906", "main.granite_tomo")
+    _must_contain(main_tex, "+4.49", "main.olmoe_tomo_pp")
     _must_contain(main_tex, "7.462", "main.olmoe_sp_25_gm")
     _must_contain(main_tex, "9.645", "main.olmoe_sp_375_gm")
     _must_contain(main_tex, "3.807", "main.olmoe_sp_375_code")
     _must_contain(main_tex, "6.895", "main.granite_sp_375_gm")
     _must_contain(main_tex, "16.816", "main.granite_sp_375_wt2")
     _must_contain(main_tex, "0.79788", "main.aimer_gauss")
+    _must_contain(main_tex, "70/72", "main.dense_unlock_denom")
+    _must_contain(main_tex, "4.965", "main.quadrature_err")
+    assert "provenance" in olmoe, "Missing provenance metadata in v4_olmoe.json!"
+    sp_diffs = olmoe["provenance"]["stability_parity_check"]["self_prior_mask_prefix_diff_layers"]
+    assert all(int(v) == 0 for v in sp_diffs.values()), f"Non-zero v4.2 prefix diffs: {sp_diffs}"
     assert "2605.31518" not in main_tex, "Forbidden mis-citation arXiv:2605.31518 detected!"
 
     for bib_key in ADDITIONAL_BIB_KEYS:

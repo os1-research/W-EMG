@@ -31,7 +31,7 @@ Model ($W_E$ / $W_U$ Coupling) & Method & Mean Top-8 Hit & 95\% Bootstrap CI & M
 \newcommand{\wemgTableMainPruning}{%
 \begin{table*}[t]
 \centering
-\caption{Multi-domain perplexity ($\downarrow$) across \texttt{WikiText-2} ($16,352$ tok), OOD Python Code (\texttt{MBPP}, $8,176$ tok), OOD Math (\texttt{GSM8K}, $8,176$ tok), and their Cross-Domain Geometric Mean (\texttt{GeoMean}). Uniform per-layer quotas with native router masking. Best \emph{zero-external-data} GeoMean per sparsity is in \textbf{bold}; overall best GeoMean across all methods (including external-data \texttt{REAP-WT2}) is \underline{underlined}.}
+\caption{Multi-domain perplexity ($\downarrow$) across \texttt{WikiText-2} ($16,352$ tok), OOD Python Code (\texttt{MBPP}, $8,176$ tok), OOD Math (\texttt{GSM8K}, $8,176$ tok), and their Cross-Domain Geometric Mean (\texttt{GeoMean}). Uniform per-layer quotas with native router masking. Best \emph{zero-external-data} GeoMean across all $12$ evaluated methods per sparsity is in \textbf{bold}; overall best GeoMean across all $12$ methods (including external-data \texttt{REAP-WT2}) is \underline{underlined} (at $12.5\%$ \texttt{OLMoE}, omitted zero-forward \texttt{Own-Cone-SFE} achieves the overall lowest GeoMean of $5.976$; see Appendix Table~\ref{tab:full_ablation}).}
 \label{tab:main_pruning}
 \scriptsize
 \setlength{\tabcolsep}{3.6pt}
@@ -45,7 +45,7 @@ Sparsity & Method (Data Regime) & WT2 & Code & Math & GeoMean & WT2 & Code & Mat
 0\% & Unpruned Baseline & 10.209 & 3.040 & 4.600 & 5.226 & 7.774 & 2.936 & 2.772 & 3.984 \\
 \midrule
 \multirow{8}{*}{12.5\%} & \texttt{REAP-WT2} (Ext.\ Cal.) & 10.721 & 7.586 & 5.189 & 7.500 & 8.640 & 3.852 & 2.969 & 4.623 \\
- & \texttt{AIMER (2026)} (0-Fwd) & 13.972 & 3.329 & 4.799 & \underline{\textbf{6.066}} & 9.488 & 3.183 & 3.007 & 4.495 \\
+ & \texttt{AIMER (2026)} (0-Fwd) & 13.972 & 3.329 & 4.799 & 6.066 & 9.488 & 3.183 & 3.007 & 4.495 \\
  & Frobenius Norm (0-Fwd) & 17.656 & 3.550 & 5.442 & 6.987 & 10.250 & 3.341 & 3.288 & 4.829 \\
  & \texttt{Analytic-SFE} (0-Fwd, Ours) & 15.899 & 3.304 & 5.029 & 6.417 & 11.900 & 3.472 & 3.286 & 5.140 \\
  & \texttt{Vocab-Cone} (0-Fwd, Ours) & 13.205 & 8.734 & 6.206 & 8.945 & 11.028 & 4.405 & 3.522 & 5.551 \\
@@ -108,7 +108,7 @@ Model & Criterion & Early $\rho$ & Mid $\rho$ & Late $\rho$ & Mean Within-Layer 
 \newcommand{\wemgTableDenseSummary}{%
 \begin{table*}[t]
 \centering
-\caption{Dense weight-space diagnostics summary across three dense architectures (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}). One-sided Wilcoxon signed-rank tests ($H_1$: wake-up $>$ baseline; exact symmetric two-sided $p_{\mathrm{two}} = 2p_{\mathrm{one}}$) confirm continuous Reverse-Clamp contextual unlock without clinical neuron death ($0.0\%$), alongside sharp late-vs-early depth duality ($r=0.860$--$0.988$ vs.\ $0.191$--$0.318$) and zero static sink detection prior to runtime micro-pass ($N_{\mathrm{sink}}^{\mathrm{static}}=0$).}
+\caption{Dense weight-space diagnostics summary across three dense architectures (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}). Static scans cover $578{,}560$ neurons ($250{,}880 + 196{,}608 + 131{,}072$). Continuous Reverse-Clamp evaluates $24$ selected unigram-silent units per model ($72$ total; $70/72$ unlock and $0/72$ meet the joint clinical-death rule), and discrete token wake-up evaluates $20$ dormant units per model. One-sided Wilcoxon signed-rank tests ($H_1$: wake-up $>$ baseline; exact symmetric two-sided $p_{\mathrm{two}} = 2p_{\mathrm{one}}$) confirm contextual unlock alongside sharp late-vs-early depth duality ($r=0.860$--$0.988$ vs.\ $0.191$--$0.318$) and zero static sink detection prior to runtime micro-pass ($N_{\mathrm{sink}}^{\mathrm{static}}=0$).}
 \label{tab:dense}
 \scriptsize
 \setlength{\tabcolsep}{4pt}

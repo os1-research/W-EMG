@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import time
 from typing import Any
@@ -378,11 +379,12 @@ def cone_mask_greedy(
         best_sq = math.inf
         cand_list = torch.where(active)[0].tolist()
         for e in cand_list:
-            hit_tok = torch.where((top_cur == e).any(dim=-1))[0]
+            hit_mask = (top_cur == e).any(dim=-1)
             if norm_topk_prob:
-                if len(hit_tok) == 0:
+                if not bool(hit_mask.any().item()):
                     cand_sq = total_sq
                 else:
+                    hit_tok = torch.where(hit_mask)[0]
                     active[e] = False
                     Y_cand_tok = _eval_subset_outputs_from_cache(cache, active, tok_subset=hit_tok)
                     active[e] = True
@@ -390,16 +392,30 @@ def cone_mask_greedy(
                     old_tok_sq = float(sq_err_tok[hit_tok].sum().item())
                     cand_sq = total_sq - old_tok_sq + new_tok_sq
             else:
-                alpha = 1.0 / (1.0 - p_cur[:, e]).clamp_min(1e-12)
-                non_hit_sq_all = (a_norm - 2.0 * alpha * b_dot + (alpha * alpha) * c_norm).clamp_min(0.0)
-                if len(hit_tok) == 0:
-                    cand_sq = float(non_hit_sq_all.sum().item())
+                non_hit_mask = ~hit_mask
+                if bool(non_hit_mask.any().item()):
+                    alpha_nh = 1.0 / (1.0 - p_cur[non_hit_mask, e]).clamp_min(1e-12)
+                    non_hit_sq = float(
+                        (
+                            a_norm[non_hit_mask]
+                            - 2.0 * alpha_nh * b_dot[non_hit_mask]
+                            + (alpha_nh * alpha_nh) * c_norm[non_hit_mask]
+                        )
+                        .clamp_min(0.0)
+                        .sum()
+                        .item()
+                    )
                 else:
+                    non_hit_sq = 0.0
+                if bool(hit_mask.any().item()):
+                    hit_tok = torch.where(hit_mask)[0]
                     active[e] = False
                     Y_cand_tok = _eval_subset_outputs_from_cache(cache, active, tok_subset=hit_tok)
                     active[e] = True
                     new_hit_sq = float((Y_full_64[hit_tok] - Y_cand_tok.double()).pow(2).sum().item())
-                    cand_sq = float(non_hit_sq_all.sum().item()) - float(non_hit_sq_all[hit_tok].sum().item()) + new_hit_sq
+                else:
+                    new_hit_sq = 0.0
+                cand_sq = non_hit_sq + new_hit_sq
             if cand_sq < best_sq:
                 best_sq = cand_sq
                 best_e = e
@@ -904,14 +920,18 @@ def run_4way_router_tomography(
         topk_e = torch.topk(rl, k=K, dim=-1).indices  # [len(seqs), T, K]
 
         by_e: dict[int, dict[str, float]] = {}
+        by_e_hits: dict[int, dict[str, int]] = {}
         for row_idx, (e, m_name) in enumerate(meta):
-            hit = float((topk_e[row_idx, start_t:, :] == e).any(dim=-1).float().mean().item())
+            hits_mask = (topk_e[row_idx, start_t:, :] == e).any(dim=-1)
+            hit_cnt = int(hits_mask.sum().item())
+            hit = float(hits_mask.float().mean().item())
             by_e.setdefault(e, {})[m_name] = hit
+            by_e_hits.setdefault(e, {})[f"{m_name}_hits"] = hit_cnt
 
         layer_means = {m_name: float(np.mean([by_e[e][m_name] for e in chosen_experts])) for m_name in methods}
         per_layer_stats.append({"layer": l, "num_experts_tested": len(chosen_experts), **layer_means})
         for e in chosen_experts:
-            records.append({"layer": l, "expert": e, **by_e[e]})
+            records.append({"layer": l, "expert": e, **by_e[e], **by_e_hits[e]})
 
     summary: dict[str, Any] = {
         "total_experts_tested": len(records),
@@ -924,8 +944,10 @@ def run_4way_router_tomography(
         "paired_wilcoxon_vs_wemg": {},
     }
     wemg_vals = [r["wemg_rmsnorm"] for r in records]
+    wemg_hits = [r["wemg_rmsnorm_hits"] for r in records]
     for m_name in methods:
         vals = [r[m_name] for r in records]
+        hits = [r[f"{m_name}_hits"] for r in records]
         summary["methods"][m_name] = {
             "mean": float(np.mean(vals)),
             "ci95": bootstrap_mean_ci95(vals),
@@ -936,7 +958,8 @@ def run_4way_router_tomography(
             summary["paired_wilcoxon_vs_wemg"][m_name] = {
                 "mean_diff": float(np.mean(diffs)),
                 "diff_ci95": bootstrap_mean_ci95(diffs),
-                "two_sided_p": two_sided_wilcoxon(wemg_vals, vals),
+                "two_sided_p": two_sided_wilcoxon(wemg_hits, hits),
+                "two_sided_p_float_rate": two_sided_wilcoxon(wemg_vals, vals),
             }
     return summary
 
@@ -1091,11 +1114,21 @@ def run_loo_expert_loss_audit(
     return summarize_loo_audit(rows, base_nll)
 
 
+def compute_batches_token_sha256(batches: list[dict[str, torch.Tensor]]) -> str:
+    """Return deterministic SHA-256 hex digest over concatenated int64 little-endian input_ids."""
+    h = hashlib.sha256()
+    for batch in batches:
+        ids_np = np.ascontiguousarray(batch["input_ids"].detach().cpu().numpy().astype("<i8", copy=False))
+        h.update(ids_np.tobytes())
+    return h.hexdigest()
+
+
 def load_multidomain_eval_batches(
     adapter: ModelAdapter,
     device: torch.device,
+    allow_humaneval_fallback: bool = False,
 ) -> dict[str, tuple[list[dict[str, torch.Tensor]], int]]:
-    """Load contiguous evaluation batches for WikiText-2, Python Code (MBPP/HumanEval), GSM8K Math, and WikiText-2 train."""
+    """Load contiguous evaluation batches for WikiText-2, Python Code (MBPP sanitized), GSM8K Math, and WikiText-2 train."""
     from datasets import load_dataset
 
     bs_eval = 2
@@ -1121,18 +1154,24 @@ def load_multidomain_eval_batches(
     wt_train_lines = [t for t in ds_wt_train["text"][:4000] if isinstance(t, str) and t.strip()]
     out["wikitext2_train_cal"] = _chunk_text("\n\n".join(wt_train_lines), num_seqs=16, seq_len=512, bs=bs_eval)
 
-    # 2. Code domain (MBPP canonical python solutions + prompt)
-    code_snippets = []
+    # 2. Code domain (fail-closed MBPP sanitized splits; opt-in fallback discards partial splits)
+    mbpp_snippets: list[str] = []
     try:
         for spl in ["test", "validation", "train"]:
             ds_c = load_dataset("google-research-datasets/mbpp", "sanitized", split=spl)
             for row in ds_c:
-                code_snippets.append(f"# {row['prompt']}\n{row['code']}")
-    except Exception:
+                mbpp_snippets.append(f"# {row['prompt']}\n{row['code']}")
+    except Exception as exc:
+        if not allow_humaneval_fallback:
+            raise RuntimeError(
+                "Failed to load MBPP sanitized split; refusing silent fallback to HumanEval "
+                "(pass allow_humaneval_fallback=True to opt in explicitly)."
+            ) from exc
+        mbpp_snippets = []
         ds_he = load_dataset("openai/openai_humaneval", split="test")
         for row in ds_he:
-            code_snippets.append(f"{row['prompt']}{row['canonical_solution']}")
-    out["code_python"] = _chunk_text("\n\n".join(code_snippets), num_seqs=16, seq_len=512, bs=bs_eval)
+            mbpp_snippets.append(f"{row['prompt']}{row['canonical_solution']}")
+    out["code_python"] = _chunk_text("\n\n".join(mbpp_snippets), num_seqs=16, seq_len=512, bs=bs_eval)
 
     # 3. Math domain (GSM8K test split)
     ds_m = load_dataset("openai/gsm8k", "main", split="test")

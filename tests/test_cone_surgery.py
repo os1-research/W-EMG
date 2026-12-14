@@ -541,9 +541,9 @@ def test_self_prior_matched_budget_and_tomography_records():
 
     tomo = run_4way_router_tomography(adapter, device=dev, experts_per_layer=4, prompt_len=6)
     assert len(tomo["records"]) == tomo["total_experts_tested"] == 4
-    wemg_vals = [r["wemg_rmsnorm"] for r in tomo["records"]]
-    wu_vals = [r["expertlens_wu"] for r in tomo["records"]]
-    assert abs(tomo["paired_wilcoxon_vs_wemg"]["expertlens_wu"]["two_sided_p"] - two_sided_wilcoxon(wemg_vals, wu_vals)) < 1e-12
+    wemg_hits = [r["wemg_rmsnorm_hits"] for r in tomo["records"]]
+    wu_hits = [r["expertlens_wu_hits"] for r in tomo["records"]]
+    assert abs(tomo["paired_wilcoxon_vs_wemg"]["expertlens_wu"]["two_sided_p"] - two_sided_wilcoxon(wemg_hits, wu_hits)) < 1e-12
 
     fake_rows = [
         {"layer": 0, "mean_delta_nll": 0.1, "spearman_a": 0.5, "dnlls": [0.1, 0.2, 0.3], "scores": {"a": [1.0, 2.0, 3.0]}},
@@ -551,3 +551,86 @@ def test_self_prior_matched_budget_and_tomography_records():
     loo = summarize_loo_audit(fake_rows, base_nll=1.0)
     assert loo["per_layer"][0]["dnlls"] == [0.1, 0.2, 0.3]
     assert loo["per_layer"][0]["scores"]["a"] == [1.0, 2.0, 3.0]
+
+
+def test_cone_mask_greedy_saturation_margins_no_cancellation():
+    """Verify hit-excluded non_hit_sq avoids catastrophic cancellation at saturated Top-K margins."""
+    from wemg.cone_surgery import compute_native_router_weights
+
+    E, K, N, d, I = 64, 8, 1024, 2, 4
+    for margin in (12.0, 20.0, 25.0, 30.0):
+        g = torch.Generator().manual_seed(int(margin * 100))
+        X = F.normalize(torch.randn((N, d), generator=g), dim=-1) * math.sqrt(d)
+        W_R = torch.randn((E, d), generator=g) * 0.2
+        W_g = torch.randn((E, I, d), generator=g) * 0.2
+        W_u = torch.randn((E, I, d), generator=g) * 0.2
+        W_d = torch.randn((E, d, I), generator=g) * 0.2
+
+        logits = X @ W_R.t()
+        # Saturate expert 0 on token 0 with huge router margin while making expert 63 nearly zero output
+        logits[0, :] = -margin
+        logits[0, 0] = 0.0
+        with torch.no_grad():
+            W_d[63].zero_()
+            # Ensure expert 0 has meaningful output if ever pruned on token 0
+            W_d[0].fill_(0.5)
+            W_g[0].fill_(0.5)
+            W_u[0].fill_(0.5)
+
+        F_e = torch.stack(
+            [(F.silu(X @ W_g[e].t()) * (X @ W_u[e].t())) @ W_d[e].t() for e in range(E)],
+            dim=1,
+        )
+        # Reconstruct fake cache directly on logits + unweighted F_e to isolate logit-margin cancellation
+        _, _, g_full = compute_native_router_weights(logits, top_k=K, norm_topk_prob=False)
+        Y_full = torch.einsum("ne,ned->nd", g_full, F_e).double()
+        active = torch.ones(E, dtype=torch.bool)
+        best_ref, best_mse = -1, math.inf
+        for e in range(E):
+            active[e] = False
+            _, _, g_c = compute_native_router_weights(logits, top_k=K, norm_topk_prob=False, active_mask=active)
+            mse = float((Y_full - torch.einsum("ne,ned->nd", g_c, F_e).double()).pow(2).sum().item() / N)
+            active[e] = True
+            if mse < best_mse:
+                best_mse = mse
+                best_ref = e
+
+        cache = {
+            "logits": logits,
+            "F_T": F_e.half(),
+            "store_dev": logits.device,
+            "Y_full": Y_full.float(),
+            "top_k": K,
+            "norm_topk_prob": False,
+        }
+        got_ord, _ = cone_mask_greedy(X, W_R, W_g, W_u, W_d, top_k=K, norm_topk_prob=False, k_prune=1, cache=cache)
+        assert got_ord[0] == best_ref, f"margin={margin}: got {got_ord[0]} != ref {best_ref}"
+
+
+def test_load_multidomain_eval_batches_fails_closed_on_mbpp(monkeypatch):
+    """Verify MBPP loader never silently mixes partial MBPP snippets or falls back to HumanEval."""
+    import types
+    import pytest
+    from wemg.cone_surgery import load_multidomain_eval_batches
+
+    adapter = _build_tiny_mock_moe_adapter()
+
+    def _encode(text, add_special_tokens=False):
+        return [1] * max(4096, len(text))
+
+    adapter.tokenizer.encode = _encode
+
+    def fake_load_dataset(name, config=None, split=None):
+        if name == "Salesforce/wikitext":
+            return {"text": ["hello world " * 200] * 100}
+        if name == "google-research-datasets/mbpp":
+            if split == "validation":
+                raise OSError("Simulated network drop on validation split")
+            return [{"prompt": "add", "code": "def f(a,b): return a+b"}] * 50
+        raise AssertionError(f"Unexpected dataset load: {name}")
+
+    fake_ds_mod = types.SimpleNamespace(load_dataset=fake_load_dataset)
+    monkeypatch.setitem(__import__("sys").modules, "datasets", fake_ds_mod)
+
+    with pytest.raises(RuntimeError, match="Failed to load MBPP sanitized split"):
+        load_multidomain_eval_batches(adapter, torch.device("cpu"))

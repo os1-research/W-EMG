@@ -84,7 +84,7 @@ def build_table_main_pruning(olmoe: dict, granite: dict) -> str:
         r"\newcommand{\wemgTableMainPruning}{%",
         r"\begin{table*}[t]",
         r"\centering",
-        r"\caption{Multi-domain perplexity ($\downarrow$) across \texttt{WikiText-2} ($16,352$ tok), OOD Python Code (\texttt{MBPP}, $8,176$ tok), OOD Math (\texttt{GSM8K}, $8,176$ tok), and their Cross-Domain Geometric Mean (\texttt{GeoMean}). Uniform per-layer quotas with native router masking. Best \emph{zero-external-data} GeoMean per sparsity is in \textbf{bold}; overall best GeoMean across all methods (including external-data \texttt{REAP-WT2}) is \underline{underlined}.}",
+        r"\caption{Multi-domain perplexity ($\downarrow$) across \texttt{WikiText-2} ($16,352$ tok), OOD Python Code (\texttt{MBPP}, $8,176$ tok), OOD Math (\texttt{GSM8K}, $8,176$ tok), and their Cross-Domain Geometric Mean (\texttt{GeoMean}). Uniform per-layer quotas with native router masking. Best \emph{zero-external-data} GeoMean across all $12$ evaluated methods per sparsity is in \textbf{bold}; overall best GeoMean across all $12$ methods (including external-data \texttt{REAP-WT2}) is \underline{underlined} (at $12.5\%$ \texttt{OLMoE}, omitted zero-forward \texttt{Own-Cone-SFE} achieves the overall lowest GeoMean of $5.976$; see Appendix Table~\ref{tab:full_ablation}).}",
         r"\label{tab:main_pruning}",
         r"\scriptsize",
         r"\setlength{\tabcolsep}{3.6pt}",
@@ -117,19 +117,19 @@ def build_table_main_pruning(olmoe: dict, granite: dict) -> str:
     ]
 
     for sp_idx, sp in enumerate(bo["sparsity_pcts"]):
-        # Compute best zero-ext and best overall GeoMean for formatting
-        o_gms = {k: _geomean(bo["methods"][k][sp_idx]["ppl"]) for k, _, _ in method_list}
-        g_gms = {k: _geomean(bg["methods"][k][sp_idx]["ppl"]) for k, _, _ in method_list}
-        o_best_all = min(o_gms.values())
-        g_best_all = min(g_gms.values())
-        o_best_zext = min(v for k, v in o_gms.items() if k != "reap_wikitext_cal_mask")
-        g_best_zext = min(v for k, v in g_gms.items() if k != "reap_wikitext_cal_mask")
+        # Compute best zero-ext and best overall GeoMean across ALL 12 evaluated methods
+        o_gms_all = {k: _geomean(bo["methods"][k][sp_idx]["ppl"]) for k in bo["methods"]}
+        g_gms_all = {k: _geomean(bg["methods"][k][sp_idx]["ppl"]) for k in bg["methods"]}
+        o_best_all = min(o_gms_all.values())
+        g_best_all = min(g_gms_all.values())
+        o_best_zext = min(v for k, v in o_gms_all.items() if k != "reap_wikitext_cal_mask")
+        g_best_zext = min(v for k, v in g_gms_all.items() if k != "reap_wikitext_cal_mask")
 
         sp_lbl = f"{sp*100:.1f}\\%"
         for r_idx, (mkey, mname, is_zext) in enumerate(method_list):
             po = bo["methods"][mkey][sp_idx]["ppl"]
             pg = bg["methods"][mkey][sp_idx]["ppl"]
-            gmo, gmg = o_gms[mkey], g_gms[mkey]
+            gmo, gmg = o_gms_all[mkey], g_gms_all[mkey]
 
             def _fmt_gm(val: float, best_z: float, best_a: float, zext: bool) -> str:
                 s = f"{val:.3f}"
@@ -209,7 +209,7 @@ def build_table_dense(v3: dict) -> str:
         r"\newcommand{\wemgTableDenseSummary}{%",
         r"\begin{table*}[t]",
         r"\centering",
-        r"\caption{Dense weight-space diagnostics summary across three dense architectures (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}). One-sided Wilcoxon signed-rank tests ($H_1$: wake-up $>$ baseline; exact symmetric two-sided $p_{\mathrm{two}} = 2p_{\mathrm{one}}$) confirm continuous Reverse-Clamp contextual unlock without clinical neuron death ($0.0\%$), alongside sharp late-vs-early depth duality ($r=0.860$--$0.988$ vs.\ $0.191$--$0.318$) and zero static sink detection prior to runtime micro-pass ($N_{\mathrm{sink}}^{\mathrm{static}}=0$).}",
+        r"\caption{Dense weight-space diagnostics summary across three dense architectures (\texttt{Qwen2.5-1.5B}, \texttt{SmolLM2-1.7B}, \texttt{Pythia-1B}). Static scans cover $578{,}560$ neurons ($250{,}880 + 196{,}608 + 131{,}072$). Continuous Reverse-Clamp evaluates $24$ selected unigram-silent units per model ($72$ total; $70/72$ unlock and $0/72$ meet the joint clinical-death rule), and discrete token wake-up evaluates $20$ dormant units per model. One-sided Wilcoxon signed-rank tests ($H_1$: wake-up $>$ baseline; exact symmetric two-sided $p_{\mathrm{two}} = 2p_{\mathrm{one}}$) confirm contextual unlock alongside sharp late-vs-early depth duality ($r=0.860$--$0.988$ vs.\ $0.191$--$0.318$) and zero static sink detection prior to runtime micro-pass ($N_{\mathrm{sink}}^{\mathrm{static}}=0$).}",
         r"\label{tab:dense}",
         r"\scriptsize",
         r"\setlength{\tabcolsep}{4pt}",

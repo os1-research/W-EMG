@@ -107,18 +107,50 @@ def _live_sinks_from_moments(
     return mask, mean_abs, cv_live
 
 
-def _wilcoxon_signed_rank(a: list[float], b: list[float], alternative: str) -> float:
-    """Paired Wilcoxon signed-rank test p-value for H0: median(a - b) = 0."""
-    if len(a) < 3 or len(a) != len(b):
-        return 1.0
+def _wilcoxon_details(a: list[float], b: list[float], alternative: str) -> dict[str, Any]:
+    """Return paired Wilcoxon signed-rank p-value together with sample/tie/zero metadata."""
+    n_total = len(a)
+    if n_total < 3 or n_total != len(b):
+        return {
+            "p": 1.0,
+            "alternative": alternative,
+            "n_total": int(n_total),
+            "n_nonzero": 0,
+            "n_zeros": int(n_total),
+            "n_ties": 0,
+            "method": "scipy.stats.wilcoxon",
+        }
     diff = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
     nonzero = diff[np.abs(diff) > 1e-12]
+    n_zeros = int(n_total - len(nonzero))
+    n_ties = int(len(nonzero) - len(np.unique(np.round(np.abs(nonzero), 12))))
     if len(nonzero) == 0:
-        return 1.0
+        return {
+            "p": 1.0,
+            "alternative": alternative,
+            "n_total": int(n_total),
+            "n_nonzero": 0,
+            "n_zeros": n_zeros,
+            "n_ties": 0,
+            "method": "scipy.stats.wilcoxon",
+        }
     from scipy.stats import wilcoxon
 
     res = wilcoxon(nonzero, alternative=alternative)
-    return float(res.pvalue)
+    return {
+        "p": float(res.pvalue),
+        "alternative": alternative,
+        "n_total": int(n_total),
+        "n_nonzero": int(len(nonzero)),
+        "n_zeros": n_zeros,
+        "n_ties": n_ties,
+        "method": "scipy.stats.wilcoxon",
+    }
+
+
+def _wilcoxon_signed_rank(a: list[float], b: list[float], alternative: str) -> float:
+    """Paired Wilcoxon signed-rank test p-value for H0: median(a - b) = 0."""
+    return float(_wilcoxon_details(a, b, alternative)["p"])
 
 
 def _wilcoxon_greater(a: list[float], b: list[float]) -> float:
@@ -819,4 +851,34 @@ def run_reverse_clamp_study(
             }
             for r in test_dead_group[:6]
         ],
+        "wakeup_pairs": [
+            {
+                "layer": r["layer"],
+                "neuron": r["neuron"],
+                "act_std": r["act_std"],
+                "act_random": r["act_random"],
+                "act_wakeup": r["act_wakeup"],
+                "act_continuous_clamp": r["act_continuous_clamp"],
+            }
+            for r in dorm_test_20
+        ],
+        "context_sensitivity_pairs": [
+            {
+                "layer": r["layer"],
+                "neuron": r["neuron"],
+                "act_single_isolated": r["act_single_isolated"],
+                "act_single_repeat_4tok": r["act_single_repeat_4tok"],
+                "act_single_max": r["act_single_max"],
+                "act_context_4tok": r["act_context_4tok"],
+                "act_continuous_clamp": r["act_continuous_clamp"],
+            }
+            for r in test_unigram_silent
+        ],
+        "wilcoxon_details": {
+            "wakeup_vs_std_one_sided": _wilcoxon_details(dorm_wake_vals, dorm_std_vals, alternative="greater"),
+            "wakeup_vs_std_two_sided": _wilcoxon_details(dorm_wake_vals, dorm_std_vals, alternative="two-sided"),
+            "wakeup_vs_rand_one_sided": _wilcoxon_details(dorm_wake_vals, dorm_rand_vals, alternative="greater"),
+            "context_vs_single_max_one_sided": _wilcoxon_details(uni_ctx_vals, uni_single_vals, alternative="greater"),
+            "context_vs_single_max_two_sided": _wilcoxon_details(uni_ctx_vals, uni_single_vals, alternative="two-sided"),
+        },
     }
